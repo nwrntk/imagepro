@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คาบที่ 1: ภาพดิจิทัลและปริภูมิสี — Image Lab</title>
+<link rel="icon" type="image/png" href="favicon.png?v=1">
+<link rel="stylesheet" href="style.css?v=2026121701">
+</head>
+<body>
+
+<main>
+  <div class="eyebrow">Chapter 01 — คาบที่ 1</div>
+  <h1>ภาพดิจิทัลและปริภูมิสี — ภาพคือตารางตัวเลข</h1>
+  <p class="lead">เมื่อจบคาบนี้ เราจะอ่านค่า pixel ตัดภาพ แยกสี และเลือกวัตถุตามสีได้ ทั้งด้วยมือและใน Colab</p>
+
+  <div class="note">
+    <b>สิ่งที่จะทำได้หลังจบคาบ</b><br>
+    1. อธิบายได้ว่าภาพดิจิทัลเกิดจาก sampling และ quantization อย่างไร<br>
+    2. บอกตำแหน่ง pixel ด้วย (แถว, คอลัมน์) และอ่าน shape ของภาพเทากับภาพสีได้<br>
+    3. Quantize ค่า และแปลง RGB เป็นภาพเทาด้วยมือ แล้วตรวจคำตอบใน Colab<br>
+    4. เลือกวัตถุตามสีด้วย HSV และ <code>cv2.inRange</code>
+  </div>
+
+  <h2>1.0 ทฤษฎี: ภาพคือฟังก์ชัน f(x, y)</h2>
+
+  <p>ในทางทฤษฎี ภาพคือ<b>ฟังก์ชันสองตัวแปร f(x, y)</b> โดย (x, y) คือตำแหน่งบนระนาบ และ f คือความสว่าง (Intensity หรือ Amplitude) ที่ตำแหน่งนั้น</p>
+  <p>ภาพในโลกจริงมีทั้ง x, y และ f เป็น<b>ค่าต่อเนื่อง</b> แต่คอมพิวเตอร์เก็บค่าต่อเนื่องไม่ได้ จึงต้องแปลงภาพให้เป็นดิจิทัล (Digitization) ใน 2 ขั้น</p>
+
+  <table>
+    <tr><th>แปลงอะไร</th><th>ชื่อ</th><th>ผลลัพธ์</th><th>ค่าที่พบบ่อย</th></tr>
+    <tr><td>ตำแหน่ง x, y</td><td>Sampling</td><td>ตาราง N แถว × M คอลัมน์ แต่ละช่องคือ 1 pixel</td><td>480, 1080, 1920, 4000</td></tr>
+    <tr><td>ความสว่าง f</td><td>Quantization</td><td>L ระดับ โดย L = 2<sup>B</sup> และ B คือจำนวนบิต</td><td>2 ระดับ (ขาวดำ), 256 ระดับ (ภาพทั่วไป), 4096 ระดับ (ภาพแพทย์ 12 บิต)</td></tr>
+  </table>
+
+  <p>ผลที่ได้คือภาพดิจิทัลซึ่งเป็น<b>เมทริกซ์</b> f ขนาด N × M สมาชิก f(m, n) คือความสว่างที่แถว m คอลัมน์ n และเป็นจำนวนเต็มตั้งแต่ 0 ถึง L − 1 นี่คือความหมายของคำว่า "ภาพคือตารางตัวเลข" ที่เราจะใช้ตลอดวิชา</p>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 640 320" role="img" aria-label="ภาพ P กลายเป็นตัวเลขและเมทริกซ์"><g class="fig-step s0"><rect x="64" y="46" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="104" y="46" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="144" y="46" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="184" y="46" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="224" y="46" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="264" y="46" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="64" y="86" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="104" y="86" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="144" y="86" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="184" y="86" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="224" y="86" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="264" y="86" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="64" y="126" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="104" y="126" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="144" y="126" width="40" height="40" fill="rgb(200,200,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="184" y="126" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="224" y="126" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="264" y="126" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="64" y="166" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="104" y="166" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="144" y="166" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="184" y="166" width="40" height="40" fill="rgb(250,250,250)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="224" y="166" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="264" y="166" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="64" y="206" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="104" y="206" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="144" y="206" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="184" y="206" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="224" y="206" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="264" y="206" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="64" y="246" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="104" y="246" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="144" y="246" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="184" y="246" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="224" y="246" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="264" y="246" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="lbl" x="184.0" y="308" text-anchor="middle">x →</text><text class="lbl" x="52" y="166.0" text-anchor="end">y ↓</text><text class="lbl" x="366" y="68" style="font-size:13px" fill="var(--accent-hot)">ขั้นที่ 1: ภาพ</text><text class="lbl" x="366" y="94" style="font-size:13px">สิ่งที่ตาเห็นคือความสว่างบนระนาบ</text><text class="lbl" x="366" y="120" style="font-size:13px">f(x, y) คือความสว่างที่ตำแหน่ง (x, y)</text><text class="lbl" x="366" y="146" style="font-size:13px">x คือแนวนอน และ y คือแนวตั้ง</text></g><g class="fig-step s1"><rect x="64" y="46" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="84.0" y="70.0" fill="#fff">30</text>
+<rect x="104" y="46" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="124.0" y="70.0" fill="#fff">30</text>
+<rect x="144" y="46" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="164.0" y="70.0" fill="#fff">40</text>
+<rect x="184" y="46" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="204.0" y="70.0" fill="#fff">50</text>
+<rect x="224" y="46" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="244.0" y="70.0" fill="#fff">50</text>
+<rect x="264" y="46" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="284.0" y="70.0" fill="#fff">40</text>
+<rect x="64" y="86" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="84.0" y="110.0" fill="#fff">30</text>
+<rect x="104" y="86" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="124.0" y="110.0" fill="#fff">60</text>
+<rect x="144" y="86" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="164.0" y="110.0" fill="#fff">120</text>
+<rect x="184" y="86" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="204.0" y="110.0" fill="#000">130</text>
+<rect x="224" y="86" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="244.0" y="110.0" fill="#fff">60</text>
+<rect x="264" y="86" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="284.0" y="110.0" fill="#fff">40</text>
+<rect x="64" y="126" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="84.0" y="150.0" fill="#fff">40</text>
+<rect x="104" y="126" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="124.0" y="150.0" fill="#fff">120</text>
+<rect x="144" y="126" width="40" height="40" fill="rgb(200,200,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="164.0" y="150.0" fill="#000">200</text>
+<rect x="184" y="126" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="204.0" y="150.0" fill="#000">210</text>
+<rect x="224" y="126" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="244.0" y="150.0" fill="#000">140</text>
+<rect x="264" y="126" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="284.0" y="150.0" fill="#fff">50</text>
+<rect x="64" y="166" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="84.0" y="190.0" fill="#fff">40</text>
+<rect x="104" y="166" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="124.0" y="190.0" fill="#000">130</text>
+<rect x="144" y="166" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="164.0" y="190.0" fill="#000">210</text>
+<rect x="184" y="166" width="40" height="40" fill="rgb(250,250,250)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="204.0" y="190.0" fill="#000">250</text>
+<rect x="224" y="166" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="244.0" y="190.0" fill="#000">150</text>
+<rect x="264" y="166" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="284.0" y="190.0" fill="#fff">50</text>
+<rect x="64" y="206" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="84.0" y="230.0" fill="#fff">50</text>
+<rect x="104" y="206" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="124.0" y="230.0" fill="#fff">60</text>
+<rect x="144" y="206" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="164.0" y="230.0" fill="#000">140</text>
+<rect x="184" y="206" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="204.0" y="230.0" fill="#000">150</text>
+<rect x="224" y="206" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="244.0" y="230.0" fill="#fff">70</text>
+<rect x="264" y="206" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="284.0" y="230.0" fill="#fff">0</text>
+<rect x="64" y="246" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="84.0" y="270.0" fill="#fff">50</text>
+<rect x="104" y="246" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="124.0" y="270.0" fill="#fff">50</text>
+<rect x="144" y="246" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="164.0" y="270.0" fill="#fff">60</text>
+<rect x="184" y="246" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="204.0" y="270.0" fill="#fff">60</text>
+<rect x="224" y="246" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="244.0" y="270.0" fill="#fff">60</text>
+<rect x="264" y="246" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="284.0" y="270.0" fill="#fff">50</text>
+<text class="lbl" x="84.0" y="40" text-anchor="middle">0</text>
+<text class="lbl" x="124.0" y="40" text-anchor="middle">1</text>
+<text class="lbl" x="164.0" y="40" text-anchor="middle">2</text>
+<text class="lbl" x="204.0" y="40" text-anchor="middle">3</text>
+<text class="lbl" x="244.0" y="40" text-anchor="middle">4</text>
+<text class="lbl" x="284.0" y="40" text-anchor="middle">5</text>
+<text class="lbl" x="56" y="69.0" text-anchor="end">0</text>
+<text class="lbl" x="56" y="109.0" text-anchor="end">1</text>
+<text class="lbl" x="56" y="149.0" text-anchor="end">2</text>
+<text class="lbl" x="56" y="189.0" text-anchor="end">3</text>
+<text class="lbl" x="56" y="229.0" text-anchor="end">4</text>
+<text class="lbl" x="56" y="269.0" text-anchor="end">5</text><text class="lbl" x="366" y="68" style="font-size:13px" fill="var(--accent-hot)">ขั้นที่ 2: ภาพ + ตัวเลข</text><text class="lbl" x="366" y="94" style="font-size:13px">sampling แบ่งภาพเป็น 6 × 6 ช่อง</text><text class="lbl" x="366" y="120" style="font-size:13px">quantization เขียนแต่ละช่องเป็นเลข 0–255</text><text class="lbl" x="366" y="146" style="font-size:13px">ช่องมืดมีเลขน้อย ช่องสว่างมีเลขมาก</text></g><g class="fig-step s2"><text x="42" y="174.0" text-anchor="end" font-size="22" font-style="italic" fill="var(--accent-hot)" font-family="Playfair Display, serif">f =</text><path d="M60 44 h-8 v244 h8" fill="none" stroke="var(--ink)" stroke-width="2"/><path d="M308 44 h8 v244 h-8" fill="none" stroke="var(--ink)" stroke-width="2"/><text class="num" x="84.0" y="70.0" fill="var(--ink)">30</text><text class="num" x="124.0" y="70.0" fill="var(--ink)">30</text><text class="num" x="164.0" y="70.0" fill="var(--ink)">40</text><text class="num" x="204.0" y="70.0" fill="var(--ink)">50</text><text class="num" x="244.0" y="70.0" fill="var(--ink)">50</text><text class="num" x="284.0" y="70.0" fill="var(--ink)">40</text><text class="num" x="84.0" y="110.0" fill="var(--ink)">30</text><text class="num" x="124.0" y="110.0" fill="var(--ink)">60</text><text class="num" x="164.0" y="110.0" fill="var(--ink)">120</text><text class="num" x="204.0" y="110.0" fill="var(--ink)">130</text><text class="num" x="244.0" y="110.0" fill="var(--ink)">60</text><text class="num" x="284.0" y="110.0" fill="var(--ink)">40</text><text class="num" x="84.0" y="150.0" fill="var(--ink)">40</text><text class="num" x="124.0" y="150.0" fill="var(--ink)">120</text><text class="num" x="164.0" y="150.0" fill="var(--ink)">200</text><text class="num" x="204.0" y="150.0" fill="var(--ink)">210</text><text class="num" x="244.0" y="150.0" fill="var(--ink)">140</text><text class="num" x="284.0" y="150.0" fill="var(--ink)">50</text><text class="num" x="84.0" y="190.0" fill="var(--ink)">40</text><text class="num" x="124.0" y="190.0" fill="var(--ink)">130</text><text class="num" x="164.0" y="190.0" fill="var(--ink)">210</text><text class="num" x="204.0" y="190.0" fill="var(--ink)">250</text><text class="num" x="244.0" y="190.0" fill="var(--ink)">150</text><text class="num" x="284.0" y="190.0" fill="var(--ink)">50</text><text class="num" x="84.0" y="230.0" fill="var(--ink)">50</text><text class="num" x="124.0" y="230.0" fill="var(--ink)">60</text><text class="num" x="164.0" y="230.0" fill="var(--ink)">140</text><text class="num" x="204.0" y="230.0" fill="var(--ink)">150</text><text class="num" x="244.0" y="230.0" fill="var(--ink)">70</text><text class="num" x="284.0" y="230.0" fill="var(--ink)">0</text><text class="num" x="84.0" y="270.0" fill="var(--ink)">50</text><text class="num" x="124.0" y="270.0" fill="var(--ink)">50</text><text class="num" x="164.0" y="270.0" fill="var(--ink)">60</text><text class="num" x="204.0" y="270.0" fill="var(--ink)">60</text><text class="num" x="244.0" y="270.0" fill="var(--ink)">60</text><text class="num" x="284.0" y="270.0" fill="var(--ink)">50</text><text class="lbl" x="84.0" y="38" text-anchor="middle">n=0</text><text class="lbl" x="124.0" y="38" text-anchor="middle">n=1</text><text class="lbl" x="164.0" y="38" text-anchor="middle">n=2</text><text class="lbl" x="204.0" y="38" text-anchor="middle">n=3</text><text class="lbl" x="244.0" y="38" text-anchor="middle">n=4</text><text class="lbl" x="284.0" y="38" text-anchor="middle">n=5</text><text class="lbl" x="320" y="69.0">m=0</text><text class="lbl" x="320" y="109.0">m=1</text><text class="lbl" x="320" y="149.0">m=2</text><text class="lbl" x="320" y="189.0">m=3</text><text class="lbl" x="320" y="229.0">m=4</text><text class="lbl" x="320" y="269.0">m=5</text><rect x="187" y="169" width="34" height="34" rx="4" fill="none" stroke="var(--wrong)" stroke-width="2.5"/><text class="lbl" x="366" y="68" style="font-size:13px" fill="var(--accent-hot)">ขั้นที่ 3: เมทริกซ์ 6 × 6</text><text class="lbl" x="366" y="94" style="font-size:13px">ตัดสีออก เหลือแต่ตัวเลข ได้เมทริกซ์ f</text><text class="lbl" x="366" y="120" style="font-size:13px">f(m, n) คือค่าที่แถว m คอลัมน์ n</text><text class="lbl" x="366" y="146" style="font-size:13px">f(3, 3) = 250 ซึ่งใน NumPy คือ P[3, 3]</text><text class="lbl" x="366" y="172" style="font-size:13px">แถว m ตรงกับ y และคอลัมน์ n ตรงกับ x</text></g></svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="2" step="1" value="0" aria-label="เลื่อนดูภาพกลายเป็นเมทริกซ์">
+      <span class="fig-ctl-label"><span class="fig-step s0">ภาพ</span><span class="fig-step s1">ภาพ + ตัวเลข</span><span class="fig-step s2">เมทริกซ์</span></span>
+    </label>
+    <figcaption><b>ภาพ P ในสามมุมมอง</b> — ตัวเลขอยู่ที่เดิมทุกขั้น เพราะภาพกับเมทริกซ์คือข้อมูลชุดเดียวกัน ต่างกันแค่วิธีแสดง</figcaption>
+  </figure>
+
+  <table>
+    <tr><th>เขียนแบบคณิตศาสตร์</th><th>เขียนใน NumPy</th><th>ความหมาย</th></tr>
+    <tr><td>f(m, n)</td><td><code>img[m, n]</code></td><td>ค่าที่แถว m คอลัมน์ n โดยนับจาก 0</td></tr>
+    <tr><td>เมทริกซ์ N × M</td><td><code>img.shape == (N, M)</code></td><td>มี N แถว (ความสูง) และ M คอลัมน์ (ความกว้าง)</td></tr>
+    <tr><td>f(x, y) ในโลกจริง</td><td><code>img[y, x]</code></td><td>x คือคอลัมน์และ y คือแถว จึงเขียนสลับกัน (ดูหัวข้อ 1.3)</td></tr>
+  </table>
+
+  <div class="viz" data-viz="matrix" data-photos="camera,chelsea,astronaut">
+    <h4>ภาพถ่ายก็คือเมทริกซ์</h4>
+    <p>แตะหรือลากบนภาพเพื่อย้ายกรอบแดง ด้านขวาคือตัวเลขจริงในกรอบนั้นซึ่งเขียนในรูปเมทริกซ์ ลองวางกรอบบนท้องฟ้าที่ตัวเลขใกล้เคียงกัน แล้วย้ายไปที่ขอบเสื้อซึ่งตัวเลขเปลี่ยนแบบกระโดด</p>
+  </div>
+
+  <h3>งานด้านภาพแบ่งได้ 3 ระดับ</h3>
+  <table>
+    <tr><th>ระดับ</th><th>รับเข้า → ส่งออก</th><th>ตัวอย่าง</th><th>ในวิชานี้</th></tr>
+    <tr><td>Image processing</td><td>ภาพ → ภาพ</td><td>ปรับความสว่าง ลด noise หาขอบ</td><td>คาบ 1–4</td></tr>
+    <tr><td>Image analysis</td><td>ภาพ → ค่าที่วัดได้</td><td>นับเหรียญ วัดพื้นที่</td><td>คาบ 5</td></tr>
+    <tr><td>Image understanding</td><td>ภาพ → คำอธิบาย</td><td>"ภาพนี้คือแมว" หรือ "มีรถ 3 คันตรงนี้"</td><td>คาบ 6–9</td></tr>
+  </table>
+
+  <h3>Operation มี 3 แบบ แบ่งตามปริมาณข้อมูลเดิมที่ต้องใช้</h3>
+
+  <figure class="fig">
+    <svg viewBox="0 0 480 150" role="img" aria-label="point local และ global operation">
+      <g transform="translate(20 20)">
+        <rect x="0" y="0" width="100" height="100" fill="var(--paper)" stroke="var(--rule-2)"/>
+        <rect x="40" y="40" width="20" height="20" fill="var(--accent-hot)"/>
+        <text class="lbl" x="50" y="122" text-anchor="middle">Point: ดูจุดเดียว</text>
+      </g>
+      <g transform="translate(190 20)">
+        <rect x="0" y="0" width="100" height="100" fill="var(--paper)" stroke="var(--rule-2)"/>
+        <rect x="20" y="20" width="60" height="60" fill="var(--accent)" opacity=".35"/>
+        <rect x="40" y="40" width="20" height="20" fill="var(--accent-hot)"/>
+        <text class="lbl" x="50" y="122" text-anchor="middle">Local: ดูเพื่อนบ้าน P × P</text>
+      </g>
+      <g transform="translate(360 20)">
+        <rect x="0" y="0" width="100" height="100" fill="var(--accent)" opacity=".35" stroke="var(--rule-2)"/>
+        <rect x="40" y="40" width="20" height="20" fill="var(--accent-hot)"/>
+        <text class="lbl" x="50" y="122" text-anchor="middle">Global: ดูทั้งภาพ</text>
+      </g>
+    </svg>
+    <figcaption><b>สีเข้มคือ pixel ที่กำลังคำนวณ ส่วนสีอ่อนคือข้อมูลเดิมที่ต้องใช้</b> — ยิ่งใช้ข้อมูลมาก ยิ่งคำนวณนาน (งานต่อ pixel เป็นค่าคงที่, P² และ N² ตามลำดับ)</figcaption>
+  </figure>
+
+  <table>
+    <tr><th>แบบ</th><th>ค่าใหม่ที่ [m, n] ขึ้นกับ</th><th>ตัวอย่าง</th><th>เรียนในคาบ</th></tr>
+    <tr><td>Point</td><td>ค่าเดิมที่ [m, n] จุดเดียว</td><td>ความสว่าง, gamma, threshold</td><td>2 และ 4</td></tr>
+    <tr><td>Local</td><td>ค่าเดิมในบริเวณรอบ [m, n]</td><td>เบลอ, หาขอบ, erosion</td><td>3, 4 และ 5</td></tr>
+    <tr><td>Global</td><td>ค่าเดิมทุกจุดในภาพ</td><td>Fourier transform (ไม่อยู่ในวิชานี้)</td><td>—</td></tr>
+  </table>
+
+  <div class="note">
+    <b>[เสริม] เพื่อนบ้าน 4 ทิศกับ 8 ทิศ</b><br>
+    ถ้านับเพื่อนบ้านเฉพาะด้านบน ล่าง ซ้าย และขวา เรียกว่า <b>4-connected</b> ถ้านับแนวทแยงด้วยเรียกว่า <b>8-connected</b> เรื่องนี้ใช้ตัดสินว่าวัตถุสองชิ้นติดกันหรือไม่ ซึ่งเราจะใช้ตอนนับวัตถุในคาบที่ 5
+  </div>
+
+  <p class="viz-credit">เรียบเรียงจาก I.T. Young, J.J. Gerbrands และ L.J. van Vliet, <i>Fundamentals of Image Processing</i> (TU Delft) หัวข้อ 1–2 และเอกสารประกอบการสอน <i>Digital Image Processing</i> (MRCET) Unit I</p>
+
+  <div class="quiz check">
+    <div class="q" data-n="C0">โปรแกรมรับภาพถาดเหรียญ แล้วตอบออกมาว่า "มี 12 เหรียญ" เป็นงานระดับไหน?</div>
+    <button class="choice">Image processing</button>
+    <button class="choice" data-correct>Image analysis</button>
+    <button class="choice">Image understanding</button>
+    <div class="explain">รับภาพเข้าไปแล้วได้ค่าที่วัดได้ (จำนวน) ออกมา จึงเป็นงาน analysis ส่วน processing ต้องได้ภาพออกมา และ understanding ต้องบอกได้ว่าวัตถุคืออะไร เช่น "เหรียญ 10 บาท 3 เหรียญ" ซึ่งต้องเข้าใจความหมายของวัตถุ</div>
+  </div>
+
+  <h2>1.1 ภาพจริงกับภาพดิจิทัล</h2>
+
+  <p>สิ่งที่ตาเราเห็นคือ<b>ภาพจริง</b> ส่วนสิ่งที่คอมพิวเตอร์เก็บไว้คือ<b>ภาพดิจิทัล</b> ลองเทียบภาพเดียวกันในสองแบบนี้</p>
+
+  <figure class="fig">
+    <svg viewBox="0 0 560 280" role="img" aria-label="ภาพจริงแบบต่อเนื่องเทียบกับภาพดิจิทัล 8 คูณ 8 ช่อง"><defs><radialGradient id="rd-c1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="rgb(230,230,230)"/><stop offset="1" stop-color="rgb(30,30,30)"/></radialGradient><clipPath id="rd-clip"><rect x="30" y="40" width="200" height="200"/></clipPath></defs><rect x="30" y="40" width="200" height="200" fill="rgb(30,30,30)"/><circle cx="130.0" cy="140.0" r="100" fill="url(#rd-c1)" clip-path="url(#rd-clip)"/><rect x="330.0" y="40.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="342.5" y="56.0" fill="#fff" style="font-size:9px">30</text><rect x="355.0" y="40.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="367.5" y="56.0" fill="#fff" style="font-size:9px">30</text><rect x="380.0" y="40.0" width="25.0" height="25.0" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="392.5" y="56.0" fill="#fff" style="font-size:9px">40</text><rect x="405.0" y="40.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="417.5" y="56.0" fill="#fff" style="font-size:9px">53</text><rect x="430.0" y="40.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="442.5" y="56.0" fill="#fff" style="font-size:9px">53</text><rect x="455.0" y="40.0" width="25.0" height="25.0" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="467.5" y="56.0" fill="#fff" style="font-size:9px">40</text><rect x="480.0" y="40.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="492.5" y="56.0" fill="#fff" style="font-size:9px">30</text><rect x="505.0" y="40.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="517.5" y="56.0" fill="#fff" style="font-size:9px">30</text><rect x="330.0" y="65.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="342.5" y="81.0" fill="#fff" style="font-size:9px">30</text><rect x="355.0" y="65.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="367.5" y="81.0" fill="#fff" style="font-size:9px">53</text><rect x="380.0" y="65.0" width="25.0" height="25.0" fill="rgb(84,84,84)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="392.5" y="81.0" fill="#fff" style="font-size:9px">84</text><rect x="405.0" y="65.0" width="25.0" height="25.0" fill="rgb(103,103,103)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="417.5" y="81.0" fill="#fff" style="font-size:9px">103</text><rect x="430.0" y="65.0" width="25.0" height="25.0" fill="rgb(103,103,103)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="442.5" y="81.0" fill="#fff" style="font-size:9px">103</text><rect x="455.0" y="65.0" width="25.0" height="25.0" fill="rgb(84,84,84)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="467.5" y="81.0" fill="#fff" style="font-size:9px">84</text><rect x="480.0" y="65.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="492.5" y="81.0" fill="#fff" style="font-size:9px">53</text><rect x="505.0" y="65.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="517.5" y="81.0" fill="#fff" style="font-size:9px">30</text><rect x="330.0" y="90.0" width="25.0" height="25.0" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="342.5" y="106.0" fill="#fff" style="font-size:9px">40</text><rect x="355.0" y="90.0" width="25.0" height="25.0" fill="rgb(84,84,84)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="367.5" y="106.0" fill="#fff" style="font-size:9px">84</text><rect x="380.0" y="90.0" width="25.0" height="25.0" fill="rgb(124,124,124)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="392.5" y="106.0" fill="#fff" style="font-size:9px">124</text><rect x="405.0" y="90.0" width="25.0" height="25.0" fill="rgb(151,151,151)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="417.5" y="106.0" fill="#000" style="font-size:9px">151</text><rect x="430.0" y="90.0" width="25.0" height="25.0" fill="rgb(151,151,151)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="442.5" y="106.0" fill="#000" style="font-size:9px">151</text><rect x="455.0" y="90.0" width="25.0" height="25.0" fill="rgb(124,124,124)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="467.5" y="106.0" fill="#fff" style="font-size:9px">124</text><rect x="480.0" y="90.0" width="25.0" height="25.0" fill="rgb(84,84,84)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="492.5" y="106.0" fill="#fff" style="font-size:9px">84</text><rect x="505.0" y="90.0" width="25.0" height="25.0" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="517.5" y="106.0" fill="#fff" style="font-size:9px">40</text><rect x="330.0" y="115.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="342.5" y="131.0" fill="#fff" style="font-size:9px">53</text><rect x="355.0" y="115.0" width="25.0" height="25.0" fill="rgb(103,103,103)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="367.5" y="131.0" fill="#fff" style="font-size:9px">103</text><rect x="380.0" y="115.0" width="25.0" height="25.0" fill="rgb(151,151,151)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="392.5" y="131.0" fill="#000" style="font-size:9px">151</text><rect x="405.0" y="115.0" width="25.0" height="25.0" fill="rgb(195,195,195)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="417.5" y="131.0" fill="#000" style="font-size:9px">195</text><rect x="430.0" y="115.0" width="25.0" height="25.0" fill="rgb(195,195,195)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="442.5" y="131.0" fill="#000" style="font-size:9px">195</text><rect x="455.0" y="115.0" width="25.0" height="25.0" fill="rgb(151,151,151)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="467.5" y="131.0" fill="#000" style="font-size:9px">151</text><rect x="480.0" y="115.0" width="25.0" height="25.0" fill="rgb(103,103,103)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="492.5" y="131.0" fill="#fff" style="font-size:9px">103</text><rect x="505.0" y="115.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="517.5" y="131.0" fill="#fff" style="font-size:9px">53</text><rect x="330.0" y="140.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="342.5" y="156.0" fill="#fff" style="font-size:9px">53</text><rect x="355.0" y="140.0" width="25.0" height="25.0" fill="rgb(103,103,103)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="367.5" y="156.0" fill="#fff" style="font-size:9px">103</text><rect x="380.0" y="140.0" width="25.0" height="25.0" fill="rgb(151,151,151)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="392.5" y="156.0" fill="#000" style="font-size:9px">151</text><rect x="405.0" y="140.0" width="25.0" height="25.0" fill="rgb(195,195,195)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="417.5" y="156.0" fill="#000" style="font-size:9px">195</text><rect x="430.0" y="140.0" width="25.0" height="25.0" fill="rgb(195,195,195)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="442.5" y="156.0" fill="#000" style="font-size:9px">195</text><rect x="455.0" y="140.0" width="25.0" height="25.0" fill="rgb(151,151,151)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="467.5" y="156.0" fill="#000" style="font-size:9px">151</text><rect x="480.0" y="140.0" width="25.0" height="25.0" fill="rgb(103,103,103)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="492.5" y="156.0" fill="#fff" style="font-size:9px">103</text><rect x="505.0" y="140.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="517.5" y="156.0" fill="#fff" style="font-size:9px">53</text><rect x="330.0" y="165.0" width="25.0" height="25.0" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="342.5" y="181.0" fill="#fff" style="font-size:9px">40</text><rect x="355.0" y="165.0" width="25.0" height="25.0" fill="rgb(84,84,84)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="367.5" y="181.0" fill="#fff" style="font-size:9px">84</text><rect x="380.0" y="165.0" width="25.0" height="25.0" fill="rgb(124,124,124)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="392.5" y="181.0" fill="#fff" style="font-size:9px">124</text><rect x="405.0" y="165.0" width="25.0" height="25.0" fill="rgb(151,151,151)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="417.5" y="181.0" fill="#000" style="font-size:9px">151</text><rect x="430.0" y="165.0" width="25.0" height="25.0" fill="rgb(151,151,151)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="442.5" y="181.0" fill="#000" style="font-size:9px">151</text><rect x="455.0" y="165.0" width="25.0" height="25.0" fill="rgb(124,124,124)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="467.5" y="181.0" fill="#fff" style="font-size:9px">124</text><rect x="480.0" y="165.0" width="25.0" height="25.0" fill="rgb(84,84,84)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="492.5" y="181.0" fill="#fff" style="font-size:9px">84</text><rect x="505.0" y="165.0" width="25.0" height="25.0" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="517.5" y="181.0" fill="#fff" style="font-size:9px">40</text><rect x="330.0" y="190.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="342.5" y="206.0" fill="#fff" style="font-size:9px">30</text><rect x="355.0" y="190.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="367.5" y="206.0" fill="#fff" style="font-size:9px">53</text><rect x="380.0" y="190.0" width="25.0" height="25.0" fill="rgb(84,84,84)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="392.5" y="206.0" fill="#fff" style="font-size:9px">84</text><rect x="405.0" y="190.0" width="25.0" height="25.0" fill="rgb(103,103,103)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="417.5" y="206.0" fill="#fff" style="font-size:9px">103</text><rect x="430.0" y="190.0" width="25.0" height="25.0" fill="rgb(103,103,103)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="442.5" y="206.0" fill="#fff" style="font-size:9px">103</text><rect x="455.0" y="190.0" width="25.0" height="25.0" fill="rgb(84,84,84)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="467.5" y="206.0" fill="#fff" style="font-size:9px">84</text><rect x="480.0" y="190.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="492.5" y="206.0" fill="#fff" style="font-size:9px">53</text><rect x="505.0" y="190.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="517.5" y="206.0" fill="#fff" style="font-size:9px">30</text><rect x="330.0" y="215.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="342.5" y="231.0" fill="#fff" style="font-size:9px">30</text><rect x="355.0" y="215.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="367.5" y="231.0" fill="#fff" style="font-size:9px">30</text><rect x="380.0" y="215.0" width="25.0" height="25.0" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="392.5" y="231.0" fill="#fff" style="font-size:9px">40</text><rect x="405.0" y="215.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="417.5" y="231.0" fill="#fff" style="font-size:9px">53</text><rect x="430.0" y="215.0" width="25.0" height="25.0" fill="rgb(53,53,53)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="442.5" y="231.0" fill="#fff" style="font-size:9px">53</text><rect x="455.0" y="215.0" width="25.0" height="25.0" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="467.5" y="231.0" fill="#fff" style="font-size:9px">40</text><rect x="480.0" y="215.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="492.5" y="231.0" fill="#fff" style="font-size:9px">30</text><rect x="505.0" y="215.0" width="25.0" height="25.0" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width=".6"/><text class="num" x="517.5" y="231.0" fill="#fff" style="font-size:9px">30</text><defs><marker id="ah-c1-rd" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="var(--accent-hot)"/></marker></defs><path d="M242 140.0 H318" stroke="var(--accent-hot)" stroke-width="2" marker-end="url(#ah-c1-rd)"/><text class="lbl" x="280.0" y="130.0" text-anchor="middle" fill="var(--accent-hot)" style="font-size:12px">กล้อง</text><text class="lbl" x="280.0" y="160.0" text-anchor="middle" style="font-size:10px">แบ่งช่อง + ปัดเป็นเลข</text><text class="lbl" x="130.0" y="26" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">ภาพจริง</text><text class="lbl" x="130.0" y="262" text-anchor="middle" style="font-size:11px">ไล่ระดับเรียบ ไม่มีช่อง ไม่มีตัวเลข</text><text class="lbl" x="430.0" y="26" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">ภาพดิจิทัล</text><text class="lbl" x="430.0" y="262" text-anchor="middle" style="font-size:11px">64 ช่อง (8 × 8) ช่องละ 1 ตัวเลข</text></svg>
+    <figcaption><b>ซ้ายคือภาพจริง</b> สว่างตรงกลางแล้วค่อย ๆ มืดลง และไม่ว่าจะซูมแค่ไหนก็ยังเรียบ <b>ขวาคือภาพดิจิทัล</b>ของภาพเดียวกัน ซึ่งถูกแบ่งเป็นช่อง และแต่ละช่องจำค่าได้เพียงตัวเลขเดียว</figcaption>
+  </figure>
+
+  <table>
+    <tr><th></th><th>ภาพจริง</th><th>ภาพดิจิทัล</th></tr>
+    <tr><td>ตำแหน่ง</td><td>ต่อเนื่อง ไม่มีช่อง</td><td>เป็นตาราง เช่น 8 × 8 ช่อง ช่องละ 1 pixel</td></tr>
+    <tr><td>ความสว่าง</td><td>เป็นค่าใดก็ได้ เช่น 151.37…</td><td>เป็นจำนวนเต็ม 0 ถึง 255 เช่น 151</td></tr>
+    <tr><td>เมื่อซูมเข้าไป</td><td>ยังเรียบและเห็นรายละเอียดเพิ่ม</td><td>เห็นเป็นสี่เหลี่ยม รายละเอียดไม่เพิ่ม</td></tr>
+    <tr><td>เก็บไว้ในรูปของ</td><td>แสงที่ตกกระทบตา</td><td>ตัวเลข (ไฟล์ภาพ)</td></tr>
+  </table>
+
+  <div class="viz" data-viz="zoom" data-photos="chelsea,astronaut,camera" data-center="0.42,0.42">
+    <h4>ซูมจนเห็นว่าภาพถ่ายคือตัวเลข</h4>
+    <p>เลื่อนแถบ "ซูม" ไปทางขวาทีละขั้น ที่ 1× ภาพดูเรียบเหมือนภาพจริง ที่ 8× จะเริ่มเห็นเป็นสี่เหลี่ยม และที่ 40× จะเห็นตัวเลขในทุกช่อง แตะที่ภาพเต็มเพื่อเลือกจุดที่ต้องการซูมได้</p>
+  </div>
+
+  <h3>กล้องเปลี่ยนภาพจริงเป็นตัวเลขได้อย่างไร</h3>
+  <p>เลนส์รวมแสงไปตกบนเซนเซอร์ (Sensor) ซึ่งเป็นตารางของจุดรับแสงเล็ก ๆ แต่ละจุดวัดปริมาณแสงที่ตกลงมาแล้วบันทึกเป็นตัวเลข 1 ตัว จุดรับแสงหนึ่งจุดจึงเท่ากับหนึ่ง pixel</p>
+
+  <figure class="fig">
+    <svg class="flow" viewBox="0 0 528 80" role="img" aria-label="ขั้นตอนการเกิดภาพดิจิทัลจากกล้อง">
+<defs><marker id="ah-c1-cam" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path class="ah" d="M0 0L8 4L0 8Z"/></marker></defs>
+<rect class="n" x="6" y="20" width="76" height="40" rx="2"/><text x="44.0" y="40" font-size="10">แสงจากวัตถุ</text><path class="e" d="M82 40 L94 40" marker-end="url(#ah-c1-cam)"/><rect class="n" x="94" y="20" width="76" height="40" rx="2"/><text x="132.0" y="40" font-size="10">เลนส์</text><path class="e" d="M170 40 L182 40" marker-end="url(#ah-c1-cam)"/><rect class="n" x="182" y="20" width="76" height="40" rx="2"/><text x="220.0" y="40" font-size="10">เซนเซอร์</text><path class="e" d="M258 40 L270 40" marker-end="url(#ah-c1-cam)"/><rect class="n" x="270" y="20" width="76" height="40" rx="2"/><text x="308.0" y="40" font-size="10">Sampling</text><path class="e" d="M346 40 L358 40" marker-end="url(#ah-c1-cam)"/><rect class="n" x="358" y="20" width="76" height="40" rx="2"/><text x="396.0" y="40" font-size="10">Quantization</text><path class="e" d="M434 40 L446 40" marker-end="url(#ah-c1-cam)"/><rect class="n" x="446" y="20" width="76" height="40" rx="2"/><text x="484.0" y="40" font-size="10">array ตัวเลข</text></svg>
+    <figcaption><b>จากแสงกลายเป็นตัวเลข</b> — สองขั้นสุดท้าย คือ sampling และ quantization ก็คือการ "แบ่งช่อง" และ "ปัดเป็นตัวเลข" ในภาพด้านบน ซึ่งจะอธิบายต่อในหัวข้อ 1.2</figcaption>
+  </figure>
+
+  <div class="note">
+    <b>เปรียบเทียบกับภาพโมเสก</b><br>
+    ภาพดิจิทัลเหมือนภาพโมเสกที่ทำจากกระเบื้องสี่เหลี่ยม กระเบื้องหนึ่งแผ่นเท่ากับหนึ่ง pixel เมื่อยืนดูห่าง ๆ เราจะเห็นเป็นภาพ แต่เมื่อเดินเข้าไปใกล้จะเห็นเป็นช่อง ๆ เหมือนตอนซูมในกล่องด้านบน
+  </div>
+
+  <h2>1.2 Sampling และ Quantization</h2>
+
+  <p><b>การสุ่มตัวอย่าง (Sampling)</b> คือการเลือกเก็บค่าเพียงบางตำแหน่ง ซึ่งเป็นตัวกำหนดว่าภาพจะมีกี่ pixel</p>
+  <p><b>การแบ่งระดับ (Quantization)</b> คือการปัดค่าความสว่างให้เหลือจำนวนระดับที่จำกัด ซึ่งเป็นตัวกำหนดว่าแต่ละ pixel มีค่าได้กี่แบบ</p>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 420 210" role="img" aria-label="สัญญาณความสว่างต่อเนื่อง การสุ่มตัวอย่าง และการแบ่งระดับ">
+<line x1="40" y1="20" x2="40" y2="180" stroke="var(--ink-soft)"/><line x1="40" y1="180" x2="400" y2="180" stroke="var(--ink-soft)"/><text class="lbl" x="400" y="196" text-anchor="end">ตำแหน่งตามแนวแถว →</text>
+<g class="fig-step s0"><polyline points="40.0,81.1 41.8,78.9 43.6,76.7 45.4,74.5 47.2,72.4 49.0,70.3 50.8,68.2 52.6,66.2 54.4,64.3 56.2,62.4 58.0,60.6 59.8,58.8 61.6,57.1 63.4,55.4 65.2,53.9 67.0,52.4 68.8,51.0 70.6,49.6 72.4,48.4 74.2,47.2 76.0,46.1 77.8,45.1 79.6,44.2 81.4,43.3 83.2,42.6 85.0,41.9 86.8,41.4 88.6,40.9 90.4,40.5 92.2,40.2 94.0,40.0 95.8,39.9 97.6,39.9 99.4,40.0 101.2,40.1 103.0,40.4 104.8,40.7 106.6,41.2 108.4,41.7 110.2,42.3 112.0,43.0 113.8,43.7 115.6,44.6 117.4,45.5 119.2,46.5 121.0,47.6 122.8,48.7 124.6,49.9 126.4,51.2 128.2,52.5 130.0,53.9 131.8,55.4 133.6,56.9 135.4,58.4 137.2,60.0 139.0,61.7 140.8,63.4 142.6,65.1 144.4,66.9 146.2,68.7 148.0,70.5 149.8,72.4 151.6,74.2 153.4,76.1 155.2,78.0 157.0,80.0 158.8,81.9 160.6,83.8 162.4,85.7 164.2,87.7 166.0,89.6 167.8,91.5 169.6,93.4 171.4,95.3 173.2,97.2 175.0,99.0 176.8,100.8 178.6,102.6 180.4,104.4 182.2,106.1 184.0,107.8 185.8,109.4 187.6,111.1 189.4,112.6 191.2,114.2 193.0,115.6 194.8,117.1 196.6,118.5 198.4,119.8 200.2,121.1 202.0,122.3 203.8,123.5 205.6,124.6 207.4,125.6 209.2,126.6 211.0,127.5 212.8,128.4 214.6,129.2 216.4,129.9 218.2,130.6 220.0,131.2 221.8,131.8 223.6,132.3 225.4,132.7 227.2,133.1 229.0,133.4 230.8,133.7 232.6,133.9 234.4,134.0 236.2,134.1 238.0,134.1 239.8,134.1 241.6,134.0 243.4,133.8 245.2,133.6 247.0,133.4 248.8,133.1 250.6,132.7 252.4,132.3 254.2,131.9 256.0,131.4 257.8,130.9 259.6,130.4 261.4,129.8 263.2,129.1 265.0,128.5 266.8,127.8 268.6,127.1 270.4,126.3 272.2,125.5 274.0,124.7 275.8,123.9 277.6,123.1 279.4,122.2 281.2,121.3 283.0,120.4 284.8,119.5 286.6,118.6 288.4,117.7 290.2,116.8 292.0,115.9 293.8,114.9 295.6,114.0 297.4,113.1 299.2,112.2 301.0,111.2 302.8,110.3 304.6,109.4 306.4,108.5 308.2,107.6 310.0,106.7 311.8,105.9 313.6,105.0 315.4,104.2 317.2,103.3 319.0,102.5 320.8,101.7 322.6,101.0 324.4,100.2 326.2,99.5 328.0,98.8 329.8,98.1 331.6,97.4 333.4,96.7 335.2,96.1 337.0,95.5 338.8,94.9 340.6,94.3 342.4,93.8 344.2,93.2 346.0,92.7 347.8,92.3 349.6,91.8 351.4,91.4 353.2,91.0 355.0,90.6 356.8,90.2 358.6,89.8 360.4,89.5 362.2,89.2 364.0,88.9 365.8,88.7 367.6,88.4 369.4,88.2 371.2,88.0 373.0,87.8 374.8,87.6 376.6,87.5 378.4,87.3 380.2,87.2 382.0,87.1 383.8,87.0 385.6,86.9 387.4,86.9 389.2,86.8 391.0,86.8 392.8,86.8 394.6,86.8 396.4,86.8 398.2,86.8 400.0,86.9" fill="none" stroke="var(--accent)" stroke-width="2"/><text class="lbl" x="48" y="30">ภาพจริง: ความสว่างต่อเนื่อง</text></g>
+<g class="fig-step s1"><polyline points="40.0,81.1 41.8,78.9 43.6,76.7 45.4,74.5 47.2,72.4 49.0,70.3 50.8,68.2 52.6,66.2 54.4,64.3 56.2,62.4 58.0,60.6 59.8,58.8 61.6,57.1 63.4,55.4 65.2,53.9 67.0,52.4 68.8,51.0 70.6,49.6 72.4,48.4 74.2,47.2 76.0,46.1 77.8,45.1 79.6,44.2 81.4,43.3 83.2,42.6 85.0,41.9 86.8,41.4 88.6,40.9 90.4,40.5 92.2,40.2 94.0,40.0 95.8,39.9 97.6,39.9 99.4,40.0 101.2,40.1 103.0,40.4 104.8,40.7 106.6,41.2 108.4,41.7 110.2,42.3 112.0,43.0 113.8,43.7 115.6,44.6 117.4,45.5 119.2,46.5 121.0,47.6 122.8,48.7 124.6,49.9 126.4,51.2 128.2,52.5 130.0,53.9 131.8,55.4 133.6,56.9 135.4,58.4 137.2,60.0 139.0,61.7 140.8,63.4 142.6,65.1 144.4,66.9 146.2,68.7 148.0,70.5 149.8,72.4 151.6,74.2 153.4,76.1 155.2,78.0 157.0,80.0 158.8,81.9 160.6,83.8 162.4,85.7 164.2,87.7 166.0,89.6 167.8,91.5 169.6,93.4 171.4,95.3 173.2,97.2 175.0,99.0 176.8,100.8 178.6,102.6 180.4,104.4 182.2,106.1 184.0,107.8 185.8,109.4 187.6,111.1 189.4,112.6 191.2,114.2 193.0,115.6 194.8,117.1 196.6,118.5 198.4,119.8 200.2,121.1 202.0,122.3 203.8,123.5 205.6,124.6 207.4,125.6 209.2,126.6 211.0,127.5 212.8,128.4 214.6,129.2 216.4,129.9 218.2,130.6 220.0,131.2 221.8,131.8 223.6,132.3 225.4,132.7 227.2,133.1 229.0,133.4 230.8,133.7 232.6,133.9 234.4,134.0 236.2,134.1 238.0,134.1 239.8,134.1 241.6,134.0 243.4,133.8 245.2,133.6 247.0,133.4 248.8,133.1 250.6,132.7 252.4,132.3 254.2,131.9 256.0,131.4 257.8,130.9 259.6,130.4 261.4,129.8 263.2,129.1 265.0,128.5 266.8,127.8 268.6,127.1 270.4,126.3 272.2,125.5 274.0,124.7 275.8,123.9 277.6,123.1 279.4,122.2 281.2,121.3 283.0,120.4 284.8,119.5 286.6,118.6 288.4,117.7 290.2,116.8 292.0,115.9 293.8,114.9 295.6,114.0 297.4,113.1 299.2,112.2 301.0,111.2 302.8,110.3 304.6,109.4 306.4,108.5 308.2,107.6 310.0,106.7 311.8,105.9 313.6,105.0 315.4,104.2 317.2,103.3 319.0,102.5 320.8,101.7 322.6,101.0 324.4,100.2 326.2,99.5 328.0,98.8 329.8,98.1 331.6,97.4 333.4,96.7 335.2,96.1 337.0,95.5 338.8,94.9 340.6,94.3 342.4,93.8 344.2,93.2 346.0,92.7 347.8,92.3 349.6,91.8 351.4,91.4 353.2,91.0 355.0,90.6 356.8,90.2 358.6,89.8 360.4,89.5 362.2,89.2 364.0,88.9 365.8,88.7 367.6,88.4 369.4,88.2 371.2,88.0 373.0,87.8 374.8,87.6 376.6,87.5 378.4,87.3 380.2,87.2 382.0,87.1 383.8,87.0 385.6,86.9 387.4,86.9 389.2,86.8 391.0,86.8 392.8,86.8 394.6,86.8 396.4,86.8 398.2,86.8 400.0,86.9" fill="none" stroke="var(--rule-2)" stroke-width="1.5"/><line x1="40.0" y1="180.0" x2="40.0" y2="81.1" stroke="var(--rule-2)"/><line x1="72.7" y1="180.0" x2="72.7" y2="48.2" stroke="var(--rule-2)"/><line x1="105.5" y1="180.0" x2="105.5" y2="40.9" stroke="var(--rule-2)"/><line x1="138.2" y1="180.0" x2="138.2" y2="60.9" stroke="var(--rule-2)"/><line x1="170.9" y1="180.0" x2="170.9" y2="94.8" stroke="var(--rule-2)"/><line x1="203.6" y1="180.0" x2="203.6" y2="123.3" stroke="var(--rule-2)"/><line x1="236.4" y1="180.0" x2="236.4" y2="134.1" stroke="var(--rule-2)"/><line x1="269.1" y1="180.0" x2="269.1" y2="126.9" stroke="var(--rule-2)"/><line x1="301.8" y1="180.0" x2="301.8" y2="110.8" stroke="var(--rule-2)"/><line x1="334.5" y1="180.0" x2="334.5" y2="96.3" stroke="var(--rule-2)"/><line x1="367.3" y1="180.0" x2="367.3" y2="88.5" stroke="var(--rule-2)"/><line x1="400.0" y1="180.0" x2="400.0" y2="86.9" stroke="var(--rule-2)"/><circle cx="40.0" cy="81.1" r="3.5" fill="var(--accent-hot)"/><circle cx="72.7" cy="48.2" r="3.5" fill="var(--accent-hot)"/><circle cx="105.5" cy="40.9" r="3.5" fill="var(--accent-hot)"/><circle cx="138.2" cy="60.9" r="3.5" fill="var(--accent-hot)"/><circle cx="170.9" cy="94.8" r="3.5" fill="var(--accent-hot)"/><circle cx="203.6" cy="123.3" r="3.5" fill="var(--accent-hot)"/><circle cx="236.4" cy="134.1" r="3.5" fill="var(--accent-hot)"/><circle cx="269.1" cy="126.9" r="3.5" fill="var(--accent-hot)"/><circle cx="301.8" cy="110.8" r="3.5" fill="var(--accent-hot)"/><circle cx="334.5" cy="96.3" r="3.5" fill="var(--accent-hot)"/><circle cx="367.3" cy="88.5" r="3.5" fill="var(--accent-hot)"/><circle cx="400.0" cy="86.9" r="3.5" fill="var(--accent-hot)"/><text class="lbl" x="48" y="30">Sampling: เก็บเฉพาะ 12 จุด (12 pixel)</text></g>
+<g class="fig-step s2"><polyline points="40.0,81.1 41.8,78.9 43.6,76.7 45.4,74.5 47.2,72.4 49.0,70.3 50.8,68.2 52.6,66.2 54.4,64.3 56.2,62.4 58.0,60.6 59.8,58.8 61.6,57.1 63.4,55.4 65.2,53.9 67.0,52.4 68.8,51.0 70.6,49.6 72.4,48.4 74.2,47.2 76.0,46.1 77.8,45.1 79.6,44.2 81.4,43.3 83.2,42.6 85.0,41.9 86.8,41.4 88.6,40.9 90.4,40.5 92.2,40.2 94.0,40.0 95.8,39.9 97.6,39.9 99.4,40.0 101.2,40.1 103.0,40.4 104.8,40.7 106.6,41.2 108.4,41.7 110.2,42.3 112.0,43.0 113.8,43.7 115.6,44.6 117.4,45.5 119.2,46.5 121.0,47.6 122.8,48.7 124.6,49.9 126.4,51.2 128.2,52.5 130.0,53.9 131.8,55.4 133.6,56.9 135.4,58.4 137.2,60.0 139.0,61.7 140.8,63.4 142.6,65.1 144.4,66.9 146.2,68.7 148.0,70.5 149.8,72.4 151.6,74.2 153.4,76.1 155.2,78.0 157.0,80.0 158.8,81.9 160.6,83.8 162.4,85.7 164.2,87.7 166.0,89.6 167.8,91.5 169.6,93.4 171.4,95.3 173.2,97.2 175.0,99.0 176.8,100.8 178.6,102.6 180.4,104.4 182.2,106.1 184.0,107.8 185.8,109.4 187.6,111.1 189.4,112.6 191.2,114.2 193.0,115.6 194.8,117.1 196.6,118.5 198.4,119.8 200.2,121.1 202.0,122.3 203.8,123.5 205.6,124.6 207.4,125.6 209.2,126.6 211.0,127.5 212.8,128.4 214.6,129.2 216.4,129.9 218.2,130.6 220.0,131.2 221.8,131.8 223.6,132.3 225.4,132.7 227.2,133.1 229.0,133.4 230.8,133.7 232.6,133.9 234.4,134.0 236.2,134.1 238.0,134.1 239.8,134.1 241.6,134.0 243.4,133.8 245.2,133.6 247.0,133.4 248.8,133.1 250.6,132.7 252.4,132.3 254.2,131.9 256.0,131.4 257.8,130.9 259.6,130.4 261.4,129.8 263.2,129.1 265.0,128.5 266.8,127.8 268.6,127.1 270.4,126.3 272.2,125.5 274.0,124.7 275.8,123.9 277.6,123.1 279.4,122.2 281.2,121.3 283.0,120.4 284.8,119.5 286.6,118.6 288.4,117.7 290.2,116.8 292.0,115.9 293.8,114.9 295.6,114.0 297.4,113.1 299.2,112.2 301.0,111.2 302.8,110.3 304.6,109.4 306.4,108.5 308.2,107.6 310.0,106.7 311.8,105.9 313.6,105.0 315.4,104.2 317.2,103.3 319.0,102.5 320.8,101.7 322.6,101.0 324.4,100.2 326.2,99.5 328.0,98.8 329.8,98.1 331.6,97.4 333.4,96.7 335.2,96.1 337.0,95.5 338.8,94.9 340.6,94.3 342.4,93.8 344.2,93.2 346.0,92.7 347.8,92.3 349.6,91.8 351.4,91.4 353.2,91.0 355.0,90.6 356.8,90.2 358.6,89.8 360.4,89.5 362.2,89.2 364.0,88.9 365.8,88.7 367.6,88.4 369.4,88.2 371.2,88.0 373.0,87.8 374.8,87.6 376.6,87.5 378.4,87.3 380.2,87.2 382.0,87.1 383.8,87.0 385.6,86.9 387.4,86.9 389.2,86.8 391.0,86.8 392.8,86.8 394.6,86.8 396.4,86.8 398.2,86.8 400.0,86.9" fill="none" stroke="var(--rule-2)" stroke-width="1.5"/><line x1="40" y1="180.0" x2="400" y2="180.0" stroke="var(--good)" stroke-dasharray="3 3"/><text class="lbl" x="34" y="183.0" text-anchor="end">0</text><line x1="40" y1="126.7" x2="400" y2="126.7" stroke="var(--good)" stroke-dasharray="3 3"/><text class="lbl" x="34" y="129.7" text-anchor="end">85</text><line x1="40" y1="73.3" x2="400" y2="73.3" stroke="var(--good)" stroke-dasharray="3 3"/><text class="lbl" x="34" y="76.3" text-anchor="end">170</text><line x1="40" y1="20.0" x2="400" y2="20.0" stroke="var(--good)" stroke-dasharray="3 3"/><text class="lbl" x="34" y="23.0" text-anchor="end">255</text><rect x="35.0" y="68.3" width="10" height="10" fill="var(--good)"/><rect x="67.7" y="15.0" width="10" height="10" fill="var(--good)"/><rect x="100.5" y="15.0" width="10" height="10" fill="var(--good)"/><rect x="133.2" y="68.3" width="10" height="10" fill="var(--good)"/><rect x="165.9" y="68.3" width="10" height="10" fill="var(--good)"/><rect x="198.6" y="121.7" width="10" height="10" fill="var(--good)"/><rect x="231.4" y="121.7" width="10" height="10" fill="var(--good)"/><rect x="264.1" y="121.7" width="10" height="10" fill="var(--good)"/><rect x="296.8" y="121.7" width="10" height="10" fill="var(--good)"/><rect x="329.5" y="68.3" width="10" height="10" fill="var(--good)"/><rect x="362.3" y="68.3" width="10" height="10" fill="var(--good)"/><rect x="395.0" y="68.3" width="10" height="10" fill="var(--good)"/><text class="lbl" x="48" y="30">Quantization: ปัดเป็น 4 ระดับ (2 บิต)</text></g>
+</svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="2" step="1" value="0" aria-label="เลื่อนดูทีละขั้น">
+      <span class="fig-ctl-label"><span class="fig-step s0">ภาพจริง</span><span class="fig-step s1">Sampling</span><span class="fig-step s2">Quantization</span></span>
+    </label>
+    <figcaption><b>เลื่อนดูทีละขั้น</b> — กราฟนี้คือความสว่างตามแนวหนึ่งแถว sampling เลือกตำแหน่งที่จะเก็บ ส่วน quantization ปัดค่าในแนวตั้งให้ตรงกับระดับที่ใกล้ที่สุด</figcaption>
+  </figure>
+
+  <div class="note">
+    <b>เปรียบเทียบกับไม้บรรทัด</b><br>
+    quantization เหมือนการวัดความยาวด้วยไม้บรรทัดที่มีแต่ขีดเซนติเมตร ของที่ยาว 3.7 cm ก็ต้องจดว่า 3 หรือ 4 ยิ่งไม้บรรทัดมีขีดน้อย รายละเอียดก็ยิ่งหายไปมาก
+  </div>
+
+  <p>เมื่อลดภาพ P ให้เหลือเพียง 2 บิต (4 ระดับ) ระดับของแต่ละ pixel คือ <span class="floor">⌊<span class="frac"><span>ค่า</span><span>64</span></span>⌋</span> (หารแล้วปัดลง) และนำกลับมาแสดงด้วย ระดับ × 85</p>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 470 290" role="img" aria-label="ภาพ P ที่ 8 บิตและ 2 บิต">
+<g class="fig-step s0"><rect x="30" y="30" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="54.0" fill="#fff">30</text>
+<rect x="70" y="30" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="54.0" fill="#fff">30</text>
+<rect x="110" y="30" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="54.0" fill="#fff">40</text>
+<rect x="150" y="30" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="54.0" fill="#fff">50</text>
+<rect x="190" y="30" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="54.0" fill="#fff">50</text>
+<rect x="230" y="30" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="54.0" fill="#fff">40</text>
+<rect x="30" y="70" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="94.0" fill="#fff">30</text>
+<rect x="70" y="70" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="94.0" fill="#fff">60</text>
+<rect x="110" y="70" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="94.0" fill="#fff">120</text>
+<rect x="150" y="70" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="94.0" fill="#000">130</text>
+<rect x="190" y="70" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="94.0" fill="#fff">60</text>
+<rect x="230" y="70" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="94.0" fill="#fff">40</text>
+<rect x="30" y="110" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="134.0" fill="#fff">40</text>
+<rect x="70" y="110" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="134.0" fill="#fff">120</text>
+<rect x="110" y="110" width="40" height="40" fill="rgb(200,200,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="134.0" fill="#000">200</text>
+<rect x="150" y="110" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="134.0" fill="#000">210</text>
+<rect x="190" y="110" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="134.0" fill="#000">140</text>
+<rect x="230" y="110" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="134.0" fill="#fff">50</text>
+<rect x="30" y="150" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="174.0" fill="#fff">40</text>
+<rect x="70" y="150" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="174.0" fill="#000">130</text>
+<rect x="110" y="150" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="174.0" fill="#000">210</text>
+<rect x="150" y="150" width="40" height="40" fill="rgb(250,250,250)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="174.0" fill="#000">250</text>
+<rect x="190" y="150" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="174.0" fill="#000">150</text>
+<rect x="230" y="150" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="174.0" fill="#fff">50</text>
+<rect x="30" y="190" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="214.0" fill="#fff">50</text>
+<rect x="70" y="190" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="214.0" fill="#fff">60</text>
+<rect x="110" y="190" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="214.0" fill="#000">140</text>
+<rect x="150" y="190" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="214.0" fill="#000">150</text>
+<rect x="190" y="190" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="214.0" fill="#fff">70</text>
+<rect x="230" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="214.0" fill="#fff">0</text>
+<rect x="30" y="230" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="254.0" fill="#fff">50</text>
+<rect x="70" y="230" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="254.0" fill="#fff">50</text>
+<rect x="110" y="230" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="254.0" fill="#fff">60</text>
+<rect x="150" y="230" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="254.0" fill="#fff">60</text>
+<rect x="190" y="230" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="254.0" fill="#fff">60</text>
+<rect x="230" y="230" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="254.0" fill="#fff">50</text>
+<text class="lbl" x="50.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="90.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="130.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="170.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="210.0" y="24" text-anchor="middle">4</text>
+<text class="lbl" x="250.0" y="24" text-anchor="middle">5</text>
+<text class="lbl" x="22" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="22" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="22" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="22" y="173.0" text-anchor="end">3</text>
+<text class="lbl" x="22" y="213.0" text-anchor="end">4</text>
+<text class="lbl" x="22" y="253.0" text-anchor="end">5</text><text class="lbl" x="300" y="70">8 บิต ค่า 0 ถึง 255</text><text class="lbl" x="300" y="92">256 ระดับ</text></g>
+<g class="fig-step s1"><rect x="30" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="54.0" fill="#fff">0</text>
+<rect x="70" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="54.0" fill="#fff">0</text>
+<rect x="110" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="54.0" fill="#fff">0</text>
+<rect x="150" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="54.0" fill="#fff">0</text>
+<rect x="190" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="54.0" fill="#fff">0</text>
+<rect x="230" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="54.0" fill="#fff">0</text>
+<rect x="30" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="94.0" fill="#fff">0</text>
+<rect x="70" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="94.0" fill="#fff">0</text>
+<rect x="110" y="70" width="40" height="40" fill="rgb(85,85,85)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="94.0" fill="#fff">85</text>
+<rect x="150" y="70" width="40" height="40" fill="rgb(170,170,170)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="94.0" fill="#000">170</text>
+<rect x="190" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="94.0" fill="#fff">0</text>
+<rect x="230" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="94.0" fill="#fff">0</text>
+<rect x="30" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="134.0" fill="#fff">0</text>
+<rect x="70" y="110" width="40" height="40" fill="rgb(85,85,85)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="134.0" fill="#fff">85</text>
+<rect x="110" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="134.0" fill="#000">255</text>
+<rect x="150" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="134.0" fill="#000">255</text>
+<rect x="190" y="110" width="40" height="40" fill="rgb(170,170,170)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="134.0" fill="#000">170</text>
+<rect x="230" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="134.0" fill="#fff">0</text>
+<rect x="30" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="174.0" fill="#fff">0</text>
+<rect x="70" y="150" width="40" height="40" fill="rgb(170,170,170)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="174.0" fill="#000">170</text>
+<rect x="110" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="174.0" fill="#000">255</text>
+<rect x="150" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="174.0" fill="#000">255</text>
+<rect x="190" y="150" width="40" height="40" fill="rgb(170,170,170)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="174.0" fill="#000">170</text>
+<rect x="230" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="174.0" fill="#fff">0</text>
+<rect x="30" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="214.0" fill="#fff">0</text>
+<rect x="70" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="214.0" fill="#fff">0</text>
+<rect x="110" y="190" width="40" height="40" fill="rgb(170,170,170)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="214.0" fill="#000">170</text>
+<rect x="150" y="190" width="40" height="40" fill="rgb(170,170,170)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="214.0" fill="#000">170</text>
+<rect x="190" y="190" width="40" height="40" fill="rgb(85,85,85)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="214.0" fill="#fff">85</text>
+<rect x="230" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="214.0" fill="#fff">0</text>
+<rect x="30" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="254.0" fill="#fff">0</text>
+<rect x="70" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="254.0" fill="#fff">0</text>
+<rect x="110" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="254.0" fill="#fff">0</text>
+<rect x="150" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="254.0" fill="#fff">0</text>
+<rect x="190" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="254.0" fill="#fff">0</text>
+<rect x="230" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="254.0" fill="#fff">0</text>
+<text class="lbl" x="50.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="90.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="130.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="170.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="210.0" y="24" text-anchor="middle">4</text>
+<text class="lbl" x="250.0" y="24" text-anchor="middle">5</text>
+<text class="lbl" x="22" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="22" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="22" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="22" y="173.0" text-anchor="end">3</text>
+<text class="lbl" x="22" y="213.0" text-anchor="end">4</text>
+<text class="lbl" x="22" y="253.0" text-anchor="end">5</text><text class="lbl" x="300" y="44">ค่าเดิม → ระดับ (// 64) → แสดง (× 85)</text><text class="lbl" x="300" y="70">0–63 → ระดับ 0 → 0</text><text class="lbl" x="300" y="92">64–127 → ระดับ 1 → 85</text><text class="lbl" x="300" y="114">128–191 → ระดับ 2 → 170</text><text class="lbl" x="300" y="136">192–255 → ระดับ 3 → 255</text></g>
+</svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="1" step="1" value="0" aria-label="เลื่อนดู 8 บิตกับ 2 บิต">
+      <span class="fig-ctl-label"><span class="fig-step s0">8 บิต (256 ระดับ)</span><span class="fig-step s1">2 บิต (4 ระดับ)</span></span>
+    </label>
+    <figcaption><b>Quantization บนภาพ P</b> — ค่าที่ต่างกันเล็กน้อยอย่าง 30, 40, 50 และ 60 กลายเป็น 0 เท่ากันหมด</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="sampq" data-photos="camera">
+    <h4>Sampling และ Quantization</h4>
+    <p>เลื่อนแถบ k เพื่อลดจำนวน pixel และเลื่อนแถบบิตเพื่อลดจำนวนระดับ แล้วสังเกตว่าภาพเสียไปแบบไหน และ histogram เหลือกี่แท่ง</p>
+  </div>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    สับสนสองคำนี้ ให้จำว่า sampling คือ<b>กี่ช่อง</b> (แนวนอน) ส่วน quantization คือ<b>กี่ระดับ</b> (แนวตั้ง)
+  </div>
+
+  <div class="quiz check">
+    <div class="q" data-n="C1">ภาพถ่ายดูเป็นบล็อกสี่เหลี่ยมใหญ่ ๆ เหมือนเกมยุคเก่า เกิดจากอะไร?</div>
+    <button class="choice" data-correct>Sampling น้อยเกินไป (pixel น้อย)</button>
+    <button class="choice">Quantization น้อยเกินไป (ระดับน้อย)</button>
+    <button class="choice">ใช้ปริภูมิสี HSV</button>
+    <div class="explain">บล็อกใหญ่แปลว่าแต่ละ pixel ครอบคลุมพื้นที่กว้าง ซึ่งเกิดจากการเก็บตัวอย่างน้อยเกินไป ถ้า quantization น้อยเกินไป ภาพจะเป็นแถบสีเป็นขั้น ๆ (false contour) แต่ขอบยังคมอยู่ ส่วน HSV ไม่เกี่ยวกับจำนวน pixel</div>
+  </div>
+
+  <h2>1.3 Pixel และระบบพิกัด</h2>
+
+  <p>Pixel (picture element) คือช่องหนึ่งช่องในตาราง ภาพจึงเป็นเมทริกซ์</p>
+  <p>เราระบุตำแหน่งด้วย <code>[แถว, คอลัมน์]</code> โดยจุดกำเนิด (0, 0) อยู่ที่<b>มุมซ้ายบน</b> เลขแถวเพิ่มขึ้นเมื่อลงล่าง และเลขคอลัมน์เพิ่มขึ้นเมื่อไปทางขวา</p>
+
+  <figure class="fig">
+    <svg viewBox="0 0 420 300" role="img" aria-label="ภาพ P ขนาด 6x6 พร้อมเลขแถวและคอลัมน์">
+<defs><marker id="ah-c1-x" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="var(--accent)"/></marker>
+<marker id="ah-c1-y" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="var(--accent)"/></marker></defs>
+<text class="lbl" x="190" y="14" text-anchor="middle">คอลัมน์ (x) →</text>
+<text class="lbl" x="62" y="34" text-anchor="end">แถว (y) ↓</text>
+<rect x="70" y="40" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="64.0" fill="#fff">30</text>
+<rect x="110" y="40" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="64.0" fill="#fff">30</text>
+<rect x="150" y="40" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="64.0" fill="#fff">40</text>
+<rect x="190" y="40" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="64.0" fill="#fff">50</text>
+<rect x="230" y="40" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="64.0" fill="#fff">50</text>
+<rect x="270" y="40" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="64.0" fill="#fff">40</text>
+<rect x="70" y="80" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="104.0" fill="#fff">30</text>
+<rect x="110" y="80" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="104.0" fill="#fff">60</text>
+<rect x="150" y="80" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="104.0" fill="#fff">120</text>
+<rect x="190" y="80" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="104.0" fill="#000">130</text>
+<rect x="230" y="80" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="104.0" fill="#fff">60</text>
+<rect x="270" y="80" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="104.0" fill="#fff">40</text>
+<rect x="70" y="120" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="144.0" fill="#fff">40</text>
+<rect x="110" y="120" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="144.0" fill="#fff">120</text>
+<rect x="150" y="120" width="40" height="40" fill="rgb(200,200,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="144.0" fill="#000">200</text>
+<rect x="190" y="120" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="144.0" fill="#000">210</text>
+<rect x="230" y="120" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="144.0" fill="#000">140</text>
+<rect x="270" y="120" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="144.0" fill="#fff">50</text>
+<rect x="70" y="160" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="184.0" fill="#fff">40</text>
+<rect x="110" y="160" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="184.0" fill="#000">130</text>
+<rect x="150" y="160" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="184.0" fill="#000">210</text>
+<rect x="190" y="160" width="40" height="40" fill="rgb(250,250,250)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="184.0" fill="#000">250</text>
+<rect x="230" y="160" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="184.0" fill="#000">150</text>
+<rect x="270" y="160" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="184.0" fill="#fff">50</text>
+<rect x="70" y="200" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="224.0" fill="#fff">50</text>
+<rect x="110" y="200" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="224.0" fill="#fff">60</text>
+<rect x="150" y="200" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="224.0" fill="#000">140</text>
+<rect x="190" y="200" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="224.0" fill="#000">150</text>
+<rect x="230" y="200" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="224.0" fill="#fff">70</text>
+<rect x="270" y="200" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="224.0" fill="#fff">0</text>
+<rect x="70" y="240" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="264.0" fill="#fff">50</text>
+<rect x="110" y="240" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="264.0" fill="#fff">50</text>
+<rect x="150" y="240" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="264.0" fill="#fff">60</text>
+<rect x="190" y="240" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="210.0" y="264.0" fill="#fff">60</text>
+<rect x="230" y="240" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="264.0" fill="#fff">60</text>
+<rect x="270" y="240" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="264.0" fill="#fff">50</text>
+<rect x="190" y="160" width="40" height="40" fill="none" stroke="var(--wrong)" stroke-width="3"/>
+<text class="lbl" x="90.0" y="34" text-anchor="middle">0</text>
+<text class="lbl" x="130.0" y="34" text-anchor="middle">1</text>
+<text class="lbl" x="170.0" y="34" text-anchor="middle">2</text>
+<text class="lbl" x="210.0" y="34" text-anchor="middle">3</text>
+<text class="lbl" x="250.0" y="34" text-anchor="middle">4</text>
+<text class="lbl" x="290.0" y="34" text-anchor="middle">5</text>
+<text class="lbl" x="62" y="63.0" text-anchor="end">0</text>
+<text class="lbl" x="62" y="103.0" text-anchor="end">1</text>
+<text class="lbl" x="62" y="143.0" text-anchor="end">2</text>
+<text class="lbl" x="62" y="183.0" text-anchor="end">3</text>
+<text class="lbl" x="62" y="223.0" text-anchor="end">4</text>
+<text class="lbl" x="62" y="263.0" text-anchor="end">5</text>
+<circle cx="70" cy="40" r="4" fill="var(--wrong)"/>
+<text class="lbl" x="320" y="48">● (0, 0) มุมซ้ายบน</text>
+<text class="lbl" x="320" y="184" fill="var(--wrong)">□ P[3, 3] = 250</text>
+<text class="lbl" x="320" y="200">แถว 3 คอลัมน์ 3</text>
+<text class="lbl" x="320" y="264">P[4, 5] = 0</text>
+<text class="lbl" x="320" y="280">จุดรบกวน (ใช้คาบ 3)</text>
+</svg>
+    <figcaption><b>ภาพ P (6×6)</b> — ภาพนี้จะใช้ซ้ำในทุกคาบ ตัวเลขในช่องคือความสว่าง โดย 0 คือดำ และ 255 คือขาว</figcaption>
+  </figure>
+
+<pre>print(P[3, 3])     <span class="out"># 250   แถว 3 คอลัมน์ 3</span>
+print(P[2, 3])     <span class="out"># 210</span>
+print(P[0])        <span class="out"># [30 30 40 50 50 40]   ทั้งแถว 0</span>
+print(P[-1, -1])   <span class="out"># 50    มุมขวาล่าง</span></pre>
+
+  <div class="viz" data-viz="pixel" data-photos="astronaut,coffee,chelsea">
+    <h4>ส่องค่า pixel</h4>
+    <p>แตะหรือเลื่อนเมาส์บนภาพ แล้วดูพิกัด [แถว, คอลัมน์] ค่า RGB ลำดับ BGR ที่ OpenCV เก็บ ค่าเทา และค่า HSV ของจุดนั้น ช่องขยายด้านขวาคือตารางตัวเลขจริงรอบจุดที่เลือก</p>
+  </div>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    คิดแบบกราฟคณิตศาสตร์ที่เขียน x ก่อน y และมีจุดกำเนิดที่มุมซ้ายล่าง แต่ใน NumPy <b>แถวมาก่อนเสมอ</b> คือ <code>img[y, x]</code> และนับจาก 0
+  </div>
+
+  <h2>1.4 Resolution, bit depth และ uint8</h2>
+
+  <p><b>ความละเอียด (Resolution)</b> คือจำนวน pixel ตามความกว้างคูณความสูง เช่น 1920×1080</p>
+  <p><b>ความลึกบิต (Bit depth)</b> คือจำนวนบิตที่ใช้เก็บค่าหนึ่งค่า ถ้าใช้ n บิตจะเก็บได้ 2<sup>n</sup> ระดับ เช่น 8 บิตเก็บได้ 256 ระดับ คือ 0 ถึง 255</p>
+
+  <table>
+    <tr><th>bit depth</th><th>จำนวนระดับ</th><th>ช่วงค่า</th></tr>
+    <tr><td>1 บิต</td><td>2</td><td>0 และ 1 (ขาวดำ)</td></tr>
+    <tr><td>2 บิต</td><td>4</td><td>0 ถึง 3</td></tr>
+    <tr><td>8 บิต</td><td>256</td><td>0 ถึง 255 (ภาพทั่วไป)</td></tr>
+  </table>
+
+  <p>NumPy เก็บค่าแบบนี้ด้วยชนิดข้อมูล <code>uint8</code> (unsigned integer 8 บิต) ขนาดไฟล์แบบไม่บีบอัดคำนวณได้จาก กว้าง × สูง × จำนวน channel × <span class="frac"><span>บิต</span><span>8</span></span> byte</p>
+
+  <h3>ปัญหา overflow: 250 + 10 ได้เท่าไร</h3>
+  <p>uint8 เก็บค่าได้สูงสุด 255 เมื่อบวกจนเกิน ค่าจะไม่หยุดอยู่ที่ 255 แต่<b>วนกลับไปเริ่มที่ 0</b> ดังนั้น 250 + 10 = 260 จะกลายเป็น 260 − 256 = 4</p>
+
+<pre>print(P[3])                    <span class="out"># [ 40 130 210 250 150  50]</span>
+print(P[3] + np.uint8(10))     <span class="out"># [ 50 140 220   4 160  60]   250 กลายเป็น 4 !</span>
+print(cv2.add(P[3:4], 10)[0])  <span class="out"># [ 50 140 220 255 160  60]   cv2.add ตัดที่ 255</span></pre>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    เพิ่มความสว่างด้วย <code>img + 50</code> แล้ว pixel ที่สว่างที่สุดกลับกลายเป็นจุดดำ วิธีแก้คือใช้ <code>cv2.add</code> หรือแปลงเป็น <code>int16</code> ก่อน แล้วใช้ <code>np.clip(…, 0, 255)</code>
+  </div>
+
+  <div class="quiz check">
+    <div class="q" data-n="C2">เพิ่มความสว่างให้ภาพมากเกินไป แล้วจุดที่สว่างที่สุดกลับกลายเป็นจุดดำ เกิดจากอะไร?</div>
+    <button class="choice">กล้องบันทึกภาพผิดพลาด</button>
+    <button class="choice" data-correct>ค่าเกิน 255 ที่ pixel เก็บได้ จึงวนกลับไปเริ่มใหม่ใกล้ 0</button>
+    <button class="choice">ภาพถูกแปลงเป็นภาพเทาโดยอัตโนมัติ</button>
+    <div class="explain">pixel แบบ 8 บิตเก็บค่าได้สูงสุด 255 จุดที่สว่างอยู่แล้วเมื่อบวกเพิ่มจะเกิน 255 และวนกลับไปเป็นค่าน้อย ๆ จึงกลายเป็นสีดำ ปัญหานี้ไม่ได้เกิดจากกล้อง และภาพก็ไม่ได้ถูกแปลงเป็นภาพเทา วิธีป้องกันคือตัดค่าไว้ไม่ให้เกิน 255</div>
+  </div>
+
+  <h2>1.5 ภาพเทากับภาพสี</h2>
+
+  <p>ภาพเทา (Grayscale) มีค่าเดียวต่อ pixel จึงมี shape เป็น <code>(H, W)</code></p>
+  <p>ภาพสีมีสามค่าต่อ pixel เปรียบได้กับภาพเทา 3 แผ่นซ้อนกัน (แต่ละแผ่นเรียกว่า channel) จึงมี shape เป็น <code>(H, W, 3)</code></p>
+
+  <figure class="fig">
+    <svg viewBox="0 0 600 175" role="img" aria-label="ภาพเทามีหนึ่งแผ่น ภาพสีมีสามแผ่นซ้อนกัน">
+<path d="M40 105 l60 -24 l120 0 l-60 24 z" fill="var(--paper)" stroke="var(--ink-soft)" stroke-width="2"/><text class="lbl" x="226" y="97">แผ่นเดียว</text><path d="M330 75 l60 -24 l120 0 l-60 24 z" fill="var(--paper)" stroke="var(--accent-hot)" stroke-width="2"/><text class="lbl" x="516" y="67">channel 0</text><path d="M330 105 l60 -24 l120 0 l-60 24 z" fill="var(--paper)" stroke="var(--accent-hot)" stroke-width="2"/><text class="lbl" x="516" y="97">channel 1</text><path d="M330 135 l60 -24 l120 0 l-60 24 z" fill="var(--paper)" stroke="var(--accent-hot)" stroke-width="2"/><text class="lbl" x="516" y="127">channel 2</text>
+<line x1="300" y1="15" x2="300" y2="150" stroke="var(--rule-2)" stroke-dasharray="4 4"/>
+<text class="lbl" x="130" y="165" text-anchor="middle" style="font-size:12px">ภาพเทา: shape (H, W)</text>
+<text class="lbl" x="420" y="165" text-anchor="middle" style="font-size:12px">ภาพสี: shape (H, W, 3)</text>
+</svg>
+    <figcaption><b>shape บอกชนิดของภาพ</b> — ตัวเลขตัวที่สามคือจำนวน channel</figcaption>
+  </figure>
+
+<pre>print(P.shape, P.size)    <span class="out"># (6, 6) 36</span>
+print(C.shape, C.size)    <span class="out"># (4, 4, 3) 48</span></pre>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    อ่าน <code>(480, 640, 3)</code> ว่ากว้าง 480 ที่จริงแล้วภาพนี้<b>สูง 480 และกว้าง 640</b> เพราะ shape ขึ้นต้นด้วยจำนวนแถวเสมอ
+  </div>
+
+  <h2>1.6 ปริภูมิสี RGB, Gray และ HSV</h2>
+
+  <p><b>ปริภูมิสี (Color space)</b> คือวิธีเขียนสีให้เป็นตัวเลข</p>
+  <p><b>RGB</b> คือการผสมแสงสีแดง เขียว และน้ำเงิน เช่น (255, 0, 0) คือสีแดง (255, 255, 255) คือสีขาว และ (0, 0, 0) คือสีดำ</p>
+  <p><b>Gray</b> คือความสว่างเพียงค่าเดียว ซึ่งแปลงมาจาก RGB โดยให้น้ำหนักตามความไวของตาคน สีเขียวได้น้ำหนักมากที่สุด และสีน้ำเงินได้น้อยที่สุด</p>
+
+  <div class="note">
+    <b>สูตรแปลง RGB เป็น Gray</b><br>
+    Y = 0.299R + 0.587G + 0.114B แล้วปัดเป็นจำนวนเต็ม<br>
+    ตัวอย่าง สีแดง (200, 40, 40): 59.80 + 23.48 + 4.56 = 87.84 ปัดได้ <b>88</b>
+  </div>
+
+  <figure class="fig">
+    <svg viewBox="0 0 420 220" role="img" aria-label="ภาพสี C ขนาด 4x4 และภาพเทาที่แปลงแล้ว">
+<rect x="30" y="30" width="40" height="40" fill="rgb(200,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="70" y="30" width="40" height="40" fill="rgb(200,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="110" y="30" width="40" height="40" fill="rgb(60,160,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="150" y="30" width="40" height="40" fill="rgb(60,160,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="30" y="70" width="40" height="40" fill="rgb(200,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="70" y="70" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="110" y="70" width="40" height="40" fill="rgb(60,160,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="150" y="70" width="40" height="40" fill="rgb(40,80,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="30" y="110" width="40" height="40" fill="rgb(60,160,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="70" y="110" width="40" height="40" fill="rgb(60,160,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="110" y="110" width="40" height="40" fill="rgb(40,80,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="150" y="110" width="40" height="40" fill="rgb(40,80,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="30" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="70" y="150" width="40" height="40" fill="rgb(100,100,100)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="110" y="150" width="40" height="40" fill="rgb(40,80,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="150" y="150" width="40" height="40" fill="rgb(255,255,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="lbl" x="50.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="90.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="130.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="170.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="22" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="22" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="22" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="22" y="173.0" text-anchor="end">3</text>
+<rect x="230" y="30" width="40" height="40" fill="rgb(88,88,88)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="54.0" fill="#fff">88</text>
+<rect x="270" y="30" width="40" height="40" fill="rgb(88,88,88)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="54.0" fill="#fff">88</text>
+<rect x="310" y="30" width="40" height="40" fill="rgb(119,119,119)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="330.0" y="54.0" fill="#fff">119</text>
+<rect x="350" y="30" width="40" height="40" fill="rgb(119,119,119)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="370.0" y="54.0" fill="#fff">119</text>
+<rect x="230" y="70" width="40" height="40" fill="rgb(88,88,88)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="94.0" fill="#fff">88</text>
+<rect x="270" y="70" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="94.0" fill="#000">255</text>
+<rect x="310" y="70" width="40" height="40" fill="rgb(119,119,119)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="330.0" y="94.0" fill="#fff">119</text>
+<rect x="350" y="70" width="40" height="40" fill="rgb(82,82,82)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="370.0" y="94.0" fill="#fff">82</text>
+<rect x="230" y="110" width="40" height="40" fill="rgb(119,119,119)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="134.0" fill="#fff">119</text>
+<rect x="270" y="110" width="40" height="40" fill="rgb(119,119,119)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="134.0" fill="#fff">119</text>
+<rect x="310" y="110" width="40" height="40" fill="rgb(82,82,82)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="330.0" y="134.0" fill="#fff">82</text>
+<rect x="350" y="110" width="40" height="40" fill="rgb(82,82,82)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="370.0" y="134.0" fill="#fff">82</text>
+<rect x="230" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="250.0" y="174.0" fill="#fff">0</text>
+<rect x="270" y="150" width="40" height="40" fill="rgb(100,100,100)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="290.0" y="174.0" fill="#fff">100</text>
+<rect x="310" y="150" width="40" height="40" fill="rgb(82,82,82)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="330.0" y="174.0" fill="#fff">82</text>
+<rect x="350" y="150" width="40" height="40" fill="rgb(226,226,226)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="370.0" y="174.0" fill="#000">226</text>
+<text class="lbl" x="250.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="290.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="330.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="370.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="222" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="222" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="222" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="222" y="173.0" text-anchor="end">3</text>
+<text class="lbl" x="110" y="210" text-anchor="middle">C แบบ RGB (4, 4, 3)</text>
+<text class="lbl" x="310" y="210" text-anchor="middle">Gray (4, 4)</text>
+<text class="lbl" x="210" y="114" text-anchor="middle">→</text>
+</svg>
+    <figcaption><b>ภาพ C (4×4) และภาพเทาของมัน</b> — แดงกับน้ำเงินเป็นคนละสี แต่ค่าเทาใกล้กัน (88 กับ 82) แสดงว่าการแปลงเป็นภาพเทาทำให้ข้อมูลสีหายไป</figcaption>
+  </figure>
+
+  <p><b>HSV</b> แยกสีออกเป็น 3 ส่วน ได้แก่ <b>H</b>ue คือเฉดสี (แดง เหลือง เขียว ฯลฯ) <b>S</b>aturation คือความสดของสี และ <b>V</b>alue คือความสว่าง</p>
+
+  <table>
+    <tr><th>pixel</th><th>RGB</th><th>HSV (OpenCV)</th></tr>
+    <tr><td>สีแดงที่โดนแดด</td><td>(200, 40, 40)</td><td>(0, 204, 200)</td></tr>
+    <tr><td>สีแดงในที่ร่ม</td><td>(100, 20, 20)</td><td>(0, 204, 100)</td></tr>
+  </table>
+
+  <p>เมื่อแสงลดลงครึ่งหนึ่ง ค่า RGB เปลี่ยน<b>ทั้งสามค่า</b> แต่ HSV เปลี่ยนเฉพาะ <b>V</b> ส่วน H และ S ยังเท่าเดิม ถ้าเลือก "สีแดง" ด้วยช่วงของ H จึงได้ทั้งสองจุด นี่คือเหตุผลที่ HSV ทนต่อการเปลี่ยนแปลงของแสงได้ดีกว่า</p>
+
+  <div class="viz" data-viz="hsvmask" data-photos="astronaut">
+    <h4>เลือกสีแดงด้วย HSV เทียบกับกฎ RGB</h4>
+    <p>ค่าเริ่มต้นตั้งไว้ให้เลือกสีแดง (H ช่วง 170–179 รวมกับ 0–10) ลองลดแสงเหลือ 50% กับภาพนี้ HSV ยังเลือกได้ราว 32,000 pixel แต่กฎ RGB เหลือ 0</p>
+  </div>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    OpenCV เก็บค่า H ในช่วง <b>0 ถึง 179</b> (องศาหารสอง) ไม่ใช่ 0 ถึง 359 และสีแดงอยู่ที่ทั้งสองปลาย (ใกล้ 0 และใกล้ 179) จึงต้องใช้สองช่วงรวมกัน
+  </div>
+
+  <h2>1.7 OpenCV ใช้ BGR แต่ Matplotlib ใช้ RGB</h2>
+
+  <p>นี่คือข้อผิดพลาดที่พบบ่อยที่สุดของทั้งวิชา <code>cv2.imread</code> ให้ภาพที่เรียงสีเป็น <b>B, G, R</b> แต่ <code>plt.imshow</code> เข้าใจว่าเป็น <b>R, G, B</b></p>
+
+<pre>img = cv2.imread('fruits.jpg')
+print(img[0, 0])      <span class="out"># [ 13  62 130]   = B, G, R</span>
+plt.imshow(img)       <span class="out"># ผิด: แดงกลายเป็นน้ำเงิน</span>
+
+rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+plt.imshow(rgb)       <span class="out"># ถูก</span></pre>
+
+  <div class="note">
+    <b>จำง่าย ๆ</b><br>
+    ถ้าอ่านภาพด้วย cv2 ให้แปลงด้วย <code>COLOR_BGR2RGB</code> ทุกครั้งก่อนส่งให้ plt ส่วน <code>cv2_imshow</code> ของ Colab รับภาพ BGR ได้โดยตรง
+  </div>
+
+  <figure class="fig">
+    <svg viewBox="0 0 570 154" role="img" aria-label="ภาพ C ในรูปแบบ RGB BGR Gray และ Binary"><rect x="6" y="6" width="30" height="30" fill="rgb(200, 40, 40)" stroke="var(--rule-2)" stroke-width="1"/><rect x="36" y="6" width="30" height="30" fill="rgb(200, 40, 40)" stroke="var(--rule-2)" stroke-width="1"/><rect x="66" y="6" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="96" y="6" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="6" y="36" width="30" height="30" fill="rgb(200, 40, 40)" stroke="var(--rule-2)" stroke-width="1"/><rect x="36" y="36" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><rect x="66" y="36" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="96" y="36" width="30" height="30" fill="rgb(40, 80, 200)" stroke="var(--rule-2)" stroke-width="1"/><rect x="6" y="66" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="36" y="66" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="66" y="66" width="30" height="30" fill="rgb(40, 80, 200)" stroke="var(--rule-2)" stroke-width="1"/><rect x="96" y="66" width="30" height="30" fill="rgb(40, 80, 200)" stroke="var(--rule-2)" stroke-width="1"/><rect x="6" y="96" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><rect x="36" y="96" width="30" height="30" fill="rgb(100, 100, 100)" stroke="var(--rule-2)" stroke-width="1"/><rect x="66" y="96" width="30" height="30" fill="rgb(40, 80, 200)" stroke="var(--rule-2)" stroke-width="1"/><rect x="96" y="96" width="30" height="30" fill="rgb(255, 255, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="lbl" x="66" y="144" text-anchor="middle" style="font-size:11px">RGB (ถูกต้อง)</text><rect x="152" y="6" width="30" height="30" fill="rgb(40, 40, 200)" stroke="var(--rule-2)" stroke-width="1"/><rect x="182" y="6" width="30" height="30" fill="rgb(40, 40, 200)" stroke="var(--rule-2)" stroke-width="1"/><rect x="212" y="6" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="242" y="6" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="152" y="36" width="30" height="30" fill="rgb(40, 40, 200)" stroke="var(--rule-2)" stroke-width="1"/><rect x="182" y="36" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><rect x="212" y="36" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="242" y="36" width="30" height="30" fill="rgb(200, 80, 40)" stroke="var(--rule-2)" stroke-width="1"/><rect x="152" y="66" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="182" y="66" width="30" height="30" fill="rgb(60, 160, 60)" stroke="var(--rule-2)" stroke-width="1"/><rect x="212" y="66" width="30" height="30" fill="rgb(200, 80, 40)" stroke="var(--rule-2)" stroke-width="1"/><rect x="242" y="66" width="30" height="30" fill="rgb(200, 80, 40)" stroke="var(--rule-2)" stroke-width="1"/><rect x="152" y="96" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><rect x="182" y="96" width="30" height="30" fill="rgb(100, 100, 100)" stroke="var(--rule-2)" stroke-width="1"/><rect x="212" y="96" width="30" height="30" fill="rgb(200, 80, 40)" stroke="var(--rule-2)" stroke-width="1"/><rect x="242" y="96" width="30" height="30" fill="rgb(0, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="lbl" x="212" y="144" text-anchor="middle" style="font-size:11px">BGR ที่แสดงเป็น RGB</text><rect x="298" y="6" width="30" height="30" fill="rgb(88, 88, 88)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="313.0" y="25.0" fill="#fff" style="font-size:10px">88</text><rect x="328" y="6" width="30" height="30" fill="rgb(88, 88, 88)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="343.0" y="25.0" fill="#fff" style="font-size:10px">88</text><rect x="358" y="6" width="30" height="30" fill="rgb(119, 119, 119)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="373.0" y="25.0" fill="#fff" style="font-size:10px">119</text><rect x="388" y="6" width="30" height="30" fill="rgb(119, 119, 119)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="403.0" y="25.0" fill="#fff" style="font-size:10px">119</text><rect x="298" y="36" width="30" height="30" fill="rgb(88, 88, 88)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="313.0" y="55.0" fill="#fff" style="font-size:10px">88</text><rect x="328" y="36" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="343.0" y="55.0" fill="#000" style="font-size:10px">255</text><rect x="358" y="36" width="30" height="30" fill="rgb(119, 119, 119)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="373.0" y="55.0" fill="#fff" style="font-size:10px">119</text><rect x="388" y="36" width="30" height="30" fill="rgb(82, 82, 82)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="403.0" y="55.0" fill="#fff" style="font-size:10px">82</text><rect x="298" y="66" width="30" height="30" fill="rgb(119, 119, 119)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="313.0" y="85.0" fill="#fff" style="font-size:10px">119</text><rect x="328" y="66" width="30" height="30" fill="rgb(119, 119, 119)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="343.0" y="85.0" fill="#fff" style="font-size:10px">119</text><rect x="358" y="66" width="30" height="30" fill="rgb(82, 82, 82)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="373.0" y="85.0" fill="#fff" style="font-size:10px">82</text><rect x="388" y="66" width="30" height="30" fill="rgb(82, 82, 82)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="403.0" y="85.0" fill="#fff" style="font-size:10px">82</text><rect x="298" y="96" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="313.0" y="115.0" fill="#fff" style="font-size:10px">0</text><rect x="328" y="96" width="30" height="30" fill="rgb(100, 100, 100)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="343.0" y="115.0" fill="#fff" style="font-size:10px">100</text><rect x="358" y="96" width="30" height="30" fill="rgb(82, 82, 82)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="373.0" y="115.0" fill="#fff" style="font-size:10px">82</text><rect x="388" y="96" width="30" height="30" fill="rgb(226, 226, 226)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="403.0" y="115.0" fill="#000" style="font-size:10px">226</text><text class="lbl" x="358" y="144" text-anchor="middle" style="font-size:11px">Gray</text><rect x="444" y="6" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="459.0" y="25.0" fill="#fff" style="font-size:10px">0</text><rect x="474" y="6" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="489.0" y="25.0" fill="#fff" style="font-size:10px">0</text><rect x="504" y="6" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="519.0" y="25.0" fill="#000" style="font-size:10px">255</text><rect x="534" y="6" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="549.0" y="25.0" fill="#000" style="font-size:10px">255</text><rect x="444" y="36" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="459.0" y="55.0" fill="#fff" style="font-size:10px">0</text><rect x="474" y="36" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="489.0" y="55.0" fill="#000" style="font-size:10px">255</text><rect x="504" y="36" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="519.0" y="55.0" fill="#000" style="font-size:10px">255</text><rect x="534" y="36" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="549.0" y="55.0" fill="#fff" style="font-size:10px">0</text><rect x="444" y="66" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="459.0" y="85.0" fill="#000" style="font-size:10px">255</text><rect x="474" y="66" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="489.0" y="85.0" fill="#000" style="font-size:10px">255</text><rect x="504" y="66" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="519.0" y="85.0" fill="#fff" style="font-size:10px">0</text><rect x="534" y="66" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="549.0" y="85.0" fill="#fff" style="font-size:10px">0</text><rect x="444" y="96" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="459.0" y="115.0" fill="#fff" style="font-size:10px">0</text><rect x="474" y="96" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="489.0" y="115.0" fill="#fff" style="font-size:10px">0</text><rect x="504" y="96" width="30" height="30" fill="rgb(0, 0, 0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="519.0" y="115.0" fill="#fff" style="font-size:10px">0</text><rect x="534" y="96" width="30" height="30" fill="rgb(255, 255, 255)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="549.0" y="115.0" fill="#000" style="font-size:10px">255</text><text class="lbl" x="504" y="144" text-anchor="middle" style="font-size:11px">Binary (T = 100)</text></svg>
+    <figcaption><b>ภาพ C ในสี่รูปแบบ</b> — ถ้าอ่านภาพด้วย cv2 แล้วส่งให้ plt ตรง ๆ ค่า R กับ B จะสลับกัน แดงจึงกลายเป็นน้ำเงิน น้ำเงินกลายเป็นส้ม และเหลืองกลายเป็นฟ้า ส่วนเขียว ขาว ดำ และเทาไม่เปลี่ยน เพราะค่า R กับ B ของสีเหล่านี้เท่ากันอยู่แล้ว ภาพ binary ใช้ T = 100 จึงเหลือสีขาวเฉพาะช่องที่ค่าเทามากกว่า 100 คือ 119, 255 และ 226</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="colorspaces" data-photos="coffee,astronaut,chelsea">
+    <h4>ภาพเดียวกันในทุกรูปแบบสี</h4>
+    <p>เลื่อนเมาส์ไปบนภาพใดก็ได้ ด้านล่างจะแสดงค่าของ pixel ตำแหน่งนั้นในทุกรูปแบบ ลองชี้ที่สีแดงในภาพ BGR จะเห็นว่ามันกลายเป็นสีน้ำเงิน และในภาพ channel R ส่วนที่เป็นสีแดงจะสว่างที่สุด ภาพ channel H แสดงเฉดสีของแต่ละ pixel โดยตั้ง S และ V ให้เต็ม ส่วนภาพ HSV ที่ส่งให้ plt ตรง ๆ ดูเพี้ยนเพราะ plt เข้าใจว่าตัวเลข H, S, V คือ R, G, B</p>
+  </div>
+
+  <div class="quiz check">
+    <div class="q" data-n="C3">ภาพที่เก็บสีเรียงเป็น B, G, R ถ้าเราบอกโปรแกรมผิดว่าเป็น R, G, B แล้วนำไปหาเฉดสี (H) จะเกิดอะไรขึ้น?</div>
+    <button class="choice">ไม่มีผลอะไร เพราะเฉดสีไม่ขึ้นกับลำดับสี</button>
+    <button class="choice" data-correct>สีแดงกับสีน้ำเงินสลับกัน เฉดสีที่ได้จึงผิด</button>
+    <button class="choice">ภาพกลายเป็นภาพเทา</button>
+    <div class="explain">เมื่อบอกลำดับผิด ค่าแดงจะถูกอ่านเป็นน้ำเงินและค่าน้ำเงินจะถูกอ่านเป็นแดง เฉดสีที่คำนวณได้จึงผิดไปด้วย ลำดับสีมีผลแน่นอน และภาพยังมี 3 channel จึงไม่กลายเป็นภาพเทา</div>
+  </div>
+
+  <h2>1.8 การใช้งานจริงในอุตสาหกรรม</h2>
+  <table>
+    <tr><th>งาน</th><th>ใช้เรื่องในคาบนี้อย่างไร</th></tr>
+    <tr><td>คัดแยกผลไม้ตามความสุก</td><td>แปลงภาพเป็น HSV แล้วดูช่วง H ของผิวผลไม้ สีเขียวคือยังดิบ สีเหลืองหรือแดงคือสุกแล้ว และเนื่องจากแสงในโรงงานไม่คงที่ จึงไม่ใช้ RGB โดยตรง</td></tr>
+    <tr><td>ตรวจเอกสารที่สแกน</td><td>แปลงเป็นภาพเทาก่อน เพราะภาพเทามีขนาดเล็กกว่าภาพสี 3 เท่า จึงประมวลผลได้เร็วกว่า</td></tr>
+    <tr><td>ภาพทางการแพทย์ (X-ray, CT)</td><td>ใช้ bit depth สูงกว่า 8 บิต เช่น 12 หรือ 16 บิต เพราะต้องแยกความเข้มที่ต่างกันเพียงเล็กน้อยได้</td></tr>
+  </table>
+
+  <h2>คำนวณด้วยมือ (20 นาที)</h2>
+  <p class="lead">ทำบนกระดาษก่อน แล้วนำคำตอบไปตรวจใน Colab ที่ cell "ตรวจคำตอบที่คำนวณด้วยมือ"</p>
+
+  <div class="dl">
+    <a class="dl-btn file" href="files/ws1.pdf" download><b>ใบงานคำนวณด้วยมือ (PDF)</b><span>พิมพ์ไปทำในห้อง ใช้เวลาประมาณ 30 นาที</span></a>
+  </div>
+
+  <div class="lab">
+    <h4>ตัวอย่าง (ผู้สอนทำให้ดู) — แปลง pixel สีเป็นค่าเทา</h4>
+    <p>pixel สีแดงของภาพ C ที่ <code>C[0, 0]</code> = (200, 40, 40) มีค่าเทาเท่าไร?</p>
+    <p><b>ขั้นที่ 1</b> แยกค่าออกมา ได้ R = 200, G = 40 และ B = 40<br>
+    <b>ขั้นที่ 2</b> คูณน้ำหนัก ได้ 0.299 × 200 = 59.80, 0.587 × 40 = 23.48 และ 0.114 × 40 = 4.56<br>
+    <b>ขั้นที่ 3</b> รวมกัน ได้ 59.80 + 23.48 + 4.56 = 87.84<br>
+    <b>ขั้นที่ 4</b> ปัดเป็นจำนวนเต็ม ได้ <b>88</b> ซึ่งตรงกับ <code>cv2.cvtColor(C, cv2.COLOR_RGB2GRAY)[0, 0]</code></p>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 1 (กลาง) — Quantize จาก 8 บิตเป็น 2 บิต</h4>
+    <p>แถว 3 ของภาพ P คือ <code>[40, 130, 210, 250, 150, 50]</code> จงหาระดับ 2 บิต (<span class="floor">⌊<span class="frac"><span>ค่า</span><span>64</span></span>⌋</span> หารแล้วปัดลง) และค่าที่นำกลับมาแสดง (ระดับ × 85)</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p>2 บิตมี 4 ระดับ จึงแบ่งช่วง 0 ถึง 255 ออกเป็นช่วงละ <span class="frac"><span>256</span><span>4</span></span> = 64 ค่า ได้แก่ 0–63 เป็นระดับ 0, 64–127 เป็นระดับ 1, 128–191 เป็นระดับ 2 และ 192–255 เป็นระดับ 3</p>
+      <table>
+        <tr><th>ค่าเดิม</th><td>40</td><td>130</td><td>210</td><td>250</td><td>150</td><td>50</td></tr>
+        <tr><th><span class="floor">⌊<span class="frac"><span>ค่า</span><span>64</span></span>⌋</span></th><td>0</td><td>2</td><td>3</td><td>3</td><td>2</td><td>0</td></tr>
+        <tr><th>× 85</th><td>0</td><td>170</td><td>255</td><td>255</td><td>170</td><td>0</td></tr>
+      </table>
+      <p>ที่ต้องคูณ 85 เพราะระดับสูงสุดคือ 3 ต้องกลับไปเป็น 255 และ <span class="frac"><span>255</span><span>3</span></span> = 85 สังเกตว่า 210 กับ 250 ต่างกันมาก แต่กลายเป็นค่าเดียวกัน</p>
+    </details>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 2 (ยาก) — แปลง RGB เป็น Gray แล้วเปรียบเทียบ</h4>
+    <p>จงหาค่าเทาของ pixel สามสีในภาพ C ได้แก่ สีเขียว (60, 160, 60) สีน้ำเงิน (40, 80, 200) และสีเหลือง (255, 255, 0) แล้วตอบว่าสีไหนสว่างที่สุดในภาพเทา และทำไมสีน้ำเงินจึงเข้มกว่าสีเขียว ทั้งที่มีผลรวมของค่ามากกว่า</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <table>
+        <tr><th>สี</th><th>0.299R</th><th>0.587G</th><th>0.114B</th><th>รวม</th><th>ปัด</th></tr>
+        <tr><td>เขียว (60,160,60)</td><td>17.94</td><td>93.92</td><td>6.84</td><td>118.70</td><td><b>119</b></td></tr>
+        <tr><td>น้ำเงิน (40,80,200)</td><td>11.96</td><td>46.96</td><td>22.80</td><td>81.72</td><td><b>82</b></td></tr>
+        <tr><td>เหลือง (255,255,0)</td><td>76.245</td><td>149.685</td><td>0</td><td>225.93</td><td><b>226</b></td></tr>
+      </table>
+      <p>สีเหลืองสว่างที่สุด (226) สีน้ำเงินมีผลรวม 320 ซึ่งมากกว่าสีเขียวที่มี 280 แต่ค่าเทากลับต่ำกว่า เพราะ B ได้น้ำหนักเพียง 0.114 ขณะที่ G ได้ 0.587 กล่าวคือ ตาคนเห็นสีเขียวสว่างกว่าสีน้ำเงินเมื่อความแรงเท่ากัน</p>
+    </details>
+  </div>
+
+  <h2>แล็บ Colab (50 นาที)</h2>
+
+  <p>ดาวน์โหลด notebook แล้วเปิดใน Colab ด้วยเมนู <b>File → Upload notebook</b> ไม่ต้องติดตั้งอะไรเพิ่ม เพราะโค้ดจะดาวน์โหลดภาพตัวอย่างจาก URL ให้เอง</p>
+
+  <div class="dl">
+    <a class="dl-btn file" href="files/lab1.ipynb" download><b>lab1.ipynb</b><span>notebook ที่มีช่อง TODO ให้เติม</span></a>
+    <a class="dl-btn" href="https://colab.research.google.com/" target="_blank" rel="noopener"><b>Google Colab</b><span>colab.research.google.com</span></a>
+  </div>
+
+  <table>
+    <tr><th>ส่วน</th><th>ทำอะไร</th><th>เติมเอง</th></tr>
+    <tr><td>0–1</td><td>นำเข้า library และเชื่อม Google Drive (ไม่บังคับ)</td><td></td></tr>
+    <tr><td>2–4</td><td>โหลดภาพด้วย <code>cv2.imread</code> ดู shape และ dtype เทียบ BGR กับ RGB และอ่านค่า pixel</td><td></td></tr>
+    <tr><td>5–6</td><td>ตัดภาพด้วย slicing และแยก channel</td><td>TODO</td></tr>
+    <tr><td>7–10</td><td>สร้างภาพ P และ C ทดลอง overflow, quantization และ sampling</td><td>TODO</td></tr>
+    <tr><td>11–12</td><td>แปลง RGB เป็น Gray เอง และ<b>ตรวจคำตอบจากกระดาษด้วย assert</b></td><td>TODO</td></tr>
+    <tr><td>13–14</td><td>ใช้ HSV เลือกลูกอมสีน้ำเงินด้วย <code>cv2.inRange</code></td><td>TODO</td></tr>
+    <tr><td>15</td><td>สร้างภาพธงจาก array</td><td>TODO</td></tr>
+  </table>
+
+  <div class="note">
+    <b>ถ้าติดตรงไหน</b><br>
+    ถ้าเจอ error <code>'ellipsis' object has no attribute …</code> แปลว่ายังมี <code>...</code> ที่ยังไม่ได้เติม ถ้าเจอ <code>AssertionError: ข้อ … ยังไม่ถูก</code> แปลว่าคำตอบจากกระดาษยังไม่ตรงกับผลของโค้ด
+  </div>
+
+  <h2>Exit ticket (5 นาที)</h2>
+  <p class="lead">ตอบลงกระดาษก่อนออกจากห้อง</p>
+
+  <div class="lab">
+    <h4>ข้อ 1</h4>
+    <p>ภาพหนึ่งมีขนาด (720, 1280, 3) ซึ่งเขียนเรียงเป็น (สูง, กว้าง, จำนวน channel) ภาพนี้กว้างกี่ pixel และเป็นภาพเทาหรือภาพสี?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>กว้าง <b>1280</b> pixel (ตัวเลขตัวที่สอง) และสูง 720 pixel มี 3 channel จึงเป็น<b>ภาพสี</b></p></details>
+  </div>
+  <div class="lab">
+    <h4>ข้อ 2</h4>
+    <p>pixel ในภาพ 8 บิตเก็บค่าได้สูงสุด 255 ถ้า pixel ที่มีค่า 250 ถูกเพิ่มความสว่างขึ้นอีก 10 จะเกิดปัญหาอะไร?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>ค่าที่ได้คือ 260 ซึ่งเกินกว่าที่เก็บได้ ถ้าไม่ระวัง ค่าจะ<b>วนกลับไปเป็นค่าน้อย ๆ</b> ทำให้จุดที่สว่างกลายเป็นจุดมืด วิธีที่ถูกคือ<b>ตัดไว้ที่ 255</b></p></details>
+  </div>
+  <div class="lab">
+    <h4>ข้อ 3</h4>
+    <p>ทำไมการเลือกวัตถุตามสีจึงนิยมใช้ HSV มากกว่า RGB (ตอบในหนึ่งประโยค)</p>
+    <details><summary>▸ ดูเฉลย</summary><p>เมื่อแสงเปลี่ยน HSV จะเปลี่ยนเฉพาะค่า V ขณะที่เฉดสี H ยังคงเดิม แต่ RGB เปลี่ยนทั้งสามค่า</p></details>
+  </div>
+
+  <h2>แหล่งเรียนรู้เพิ่มเติม</h2>
+  <div class="dl">
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_core/py_basic_ops/py_basic_ops.markdown" target="_blank" rel="noopener"><b>OpenCV: Basic Operations on Images</b><span>อ่านค่า pixel, ROI และการแยก channel</span></a>
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_imgproc/py_colorspaces/py_colorspaces.markdown" target="_blank" rel="noopener"><b>OpenCV: Changing Colorspaces</b><span>แปลง BGR เป็น HSV และใช้ inRange</span></a>
+    <a class="dl-btn" href="https://numpy.org/doc/stable/user/absolute_beginners.html" target="_blank" rel="noopener"><b>NumPy: the absolute basics</b><span>array, shape, indexing และ slicing</span></a>
+  </div>
+
+  <h2>แบบทดสอบ: เลือกตอบ</h2>
+  <p class="lead">เลือกได้ข้อละครั้งเดียว คิดให้ดีก่อนกด</p>
+
+  <div class="quiz">
+    <div class="q" data-n="Q1">จุด (0, 0) ของภาพใน NumPy และ OpenCV อยู่ที่ไหน?</div>
+    <button class="choice">มุมซ้ายล่าง</button>
+    <button class="choice" data-correct>มุมซ้ายบน</button>
+    <button class="choice">กลางภาพ</button>
+    <button class="choice">มุมขวาบน</button>
+    <div class="explain">ภาพเก็บเป็นตารางที่เริ่มจากแถวบนสุด จุด (0, 0) จึงอยู่มุมซ้ายบน ส่วนมุมซ้ายล่างคือจุดกำเนิดของกราฟในวิชาคณิตศาสตร์ ซึ่งเป็นที่มาของความสับสน และภาพไม่มีจุดกำเนิดอยู่กลางภาพหรือมุมขวาบน</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q2">ดูภาพ P ด้านล่าง <code>P[3, 5]</code> มีค่าเท่าไร?<svg class="q-fig" viewBox="0 0 280 274" role="img" aria-label="ภาพ P ขนาด 6x6 พร้อมเลขแถวและคอลัมน์"><rect x="30" y="24" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="50.0" y="48.0" fill="#fff">30</text><rect x="70" y="24" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="90.0" y="48.0" fill="#fff">30</text><rect x="110" y="24" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="130.0" y="48.0" fill="#fff">40</text><rect x="150" y="24" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="170.0" y="48.0" fill="#fff">50</text><rect x="190" y="24" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="210.0" y="48.0" fill="#fff">50</text><rect x="230" y="24" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="250.0" y="48.0" fill="#fff">40</text><rect x="30" y="64" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="50.0" y="88.0" fill="#fff">30</text><rect x="70" y="64" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="90.0" y="88.0" fill="#fff">60</text><rect x="110" y="64" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="130.0" y="88.0" fill="#fff">120</text><rect x="150" y="64" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="170.0" y="88.0" fill="#000">130</text><rect x="190" y="64" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="210.0" y="88.0" fill="#fff">60</text><rect x="230" y="64" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="250.0" y="88.0" fill="#fff">40</text><rect x="30" y="104" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="50.0" y="128.0" fill="#fff">40</text><rect x="70" y="104" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="90.0" y="128.0" fill="#fff">120</text><rect x="110" y="104" width="40" height="40" fill="rgb(200,200,200)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="130.0" y="128.0" fill="#000">200</text><rect x="150" y="104" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="170.0" y="128.0" fill="#000">210</text><rect x="190" y="104" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="210.0" y="128.0" fill="#000">140</text><rect x="230" y="104" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="250.0" y="128.0" fill="#fff">50</text><rect x="30" y="144" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="50.0" y="168.0" fill="#fff">40</text><rect x="70" y="144" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="90.0" y="168.0" fill="#000">130</text><rect x="110" y="144" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="130.0" y="168.0" fill="#000">210</text><rect x="150" y="144" width="40" height="40" fill="rgb(250,250,250)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="170.0" y="168.0" fill="#000">250</text><rect x="190" y="144" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="210.0" y="168.0" fill="#000">150</text><rect x="230" y="144" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="250.0" y="168.0" fill="#fff">50</text><rect x="30" y="184" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="50.0" y="208.0" fill="#fff">50</text><rect x="70" y="184" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="90.0" y="208.0" fill="#fff">60</text><rect x="110" y="184" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="130.0" y="208.0" fill="#000">140</text><rect x="150" y="184" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="170.0" y="208.0" fill="#000">150</text><rect x="190" y="184" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="210.0" y="208.0" fill="#fff">70</text><rect x="230" y="184" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="250.0" y="208.0" fill="#fff">0</text><rect x="30" y="224" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="50.0" y="248.0" fill="#fff">50</text><rect x="70" y="224" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="90.0" y="248.0" fill="#fff">50</text><rect x="110" y="224" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="130.0" y="248.0" fill="#fff">60</text><rect x="150" y="224" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="170.0" y="248.0" fill="#fff">60</text><rect x="190" y="224" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="210.0" y="248.0" fill="#fff">60</text><rect x="230" y="224" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/><text class="num" x="250.0" y="248.0" fill="#fff">50</text><text class="lbl" x="50.0" y="18" text-anchor="middle">0</text><text class="lbl" x="90.0" y="18" text-anchor="middle">1</text><text class="lbl" x="130.0" y="18" text-anchor="middle">2</text><text class="lbl" x="170.0" y="18" text-anchor="middle">3</text><text class="lbl" x="210.0" y="18" text-anchor="middle">4</text><text class="lbl" x="250.0" y="18" text-anchor="middle">5</text><text class="lbl" x="22" y="47.0" text-anchor="end">0</text><text class="lbl" x="22" y="87.0" text-anchor="end">1</text><text class="lbl" x="22" y="127.0" text-anchor="end">2</text><text class="lbl" x="22" y="167.0" text-anchor="end">3</text><text class="lbl" x="22" y="207.0" text-anchor="end">4</text><text class="lbl" x="22" y="247.0" text-anchor="end">5</text></svg></div>
+    <button class="choice">150</button>
+    <button class="choice" data-correct>50</button>
+    <button class="choice">60</button>
+    <button class="choice">140</button>
+    <div class="explain">แถว 3 คือ [40, 130, 210, 250, 150, 50] ค่าที่คอลัมน์ 5 (นับจาก 0) คือ 50 ถ้าตอบ 150 แปลว่านับคอลัมน์เริ่มจาก 1 ถ้าตอบ 60 แปลว่าสลับแถวกับคอลัมน์ (ได้ P[5, 3]) และถ้าตอบ 140 แปลว่านับทั้งแถวและคอลัมน์เริ่มจาก 1 (ได้ P[2, 4])</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q3">ภาพ 6 บิตมีระดับความเทาได้กี่ระดับ?</div>
+    <button class="choice">6</button>
+    <button class="choice">12</button>
+    <button class="choice" data-correct>64</button>
+    <button class="choice">256</button>
+    <div class="explain">n บิตเก็บได้ 2<sup>n</sup> ระดับ จึงได้ 2<sup>6</sup> = 64 คำตอบ 6 คือจำนวนบิตไม่ใช่จำนวนระดับ คำตอบ 12 มาจาก 6 × 2 ซึ่งเป็นการคูณแทนการยกกำลัง และ 256 คือจำนวนระดับของภาพ 8 บิต</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q4">โปรแกรมหนึ่งเก็บสีเรียงเป็น B, G, R แต่อีกโปรแกรมนำไปแสดงโดยเข้าใจว่าเป็น R, G, B มะเขือเทศสีแดงจะเห็นเป็นสีอะไร?</div>
+    <button class="choice">แดงเหมือนเดิม</button>
+    <button class="choice" data-correct>ออกน้ำเงิน</button>
+    <button class="choice">ออกเขียว</button>
+    <button class="choice">เป็นภาพเทา</button>
+    <div class="explain">โปรแกรมที่แสดงผลอ่านช่องแรกเป็นสีแดง แต่ช่องแรกที่เก็บไว้คือสีน้ำเงิน ค่าสีแดงที่อยู่ช่องสุดท้ายจึงถูกแสดงเป็นสีน้ำเงิน ช่องสีเขียวอยู่ตรงกลางในทั้งสองแบบจึงไม่สลับ และภาพยังมี 3 channel จึงไม่กลายเป็นภาพเทา (นี่คือสิ่งที่เกิดขึ้นจริงระหว่าง OpenCV กับ Matplotlib)</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q5">pixel (0, 0, 255) แบบ RGB มีค่าเทาประมาณเท่าไร?</div>
+    <button class="choice" data-correct>29</button>
+    <button class="choice">85</button>
+    <button class="choice">150</button>
+    <button class="choice">255</button>
+    <div class="explain">0.114 × 255 = 29.07 ปัดได้ 29 คำตอบ 85 มาจากการหารสามแบบค่าเฉลี่ยธรรมดา คำตอบ 150 ใช้น้ำหนักของ G (0.587) ผิดช่อง และ 255 มาจากความเข้าใจผิดว่าค่าสูงสุดของ channel ใดก็ได้คือความสว่าง</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q6">ถ่ายผลไม้สีเหลืองในที่สว่างและในที่ร่ม ค่าส่วนไหนของ HSV เปลี่ยนมากที่สุด?</div>
+    <button class="choice">H</button>
+    <button class="choice">S</button>
+    <button class="choice" data-correct>V</button>
+    <button class="choice">เปลี่ยนเท่ากันทุกค่า</button>
+    <div class="explain">V คือความสว่าง จึงรับผลของแสงไปเกือบทั้งหมด H คือเฉดสี ซึ่งยังเป็นสีเหลืองเหมือนเดิม S อาจเปลี่ยนบ้างเล็กน้อย ส่วนการเปลี่ยนเท่ากันทุกค่าคือพฤติกรรมของ RGB</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q7">ตัดภาพเอาแถวที่ 50 ถึงก่อนแถวที่ 150 และคอลัมน์ที่ 20 ถึงก่อนคอลัมน์ที่ 120 จะได้ภาพขนาดเท่าไร (สูง × กว้าง)?</div>
+    <button class="choice" data-correct>100 × 100</button>
+    <button class="choice">101 × 101</button>
+    <button class="choice">150 × 120</button>
+    <button class="choice">100 × 120</button>
+    <div class="explain">ไม่นับแถวที่ 150 และคอลัมน์ที่ 120 จึงได้ 150 − 50 = 100 แถว และ 120 − 20 = 100 คอลัมน์ คำตอบ 101 × 101 นับรวมตัวสุดท้ายเข้าไปด้วย คำตอบ 150 × 120 นำเลขท้ายมาเป็นขนาดเลย และ 100 × 120 คิดถูกเฉพาะแถว</div>
+  </div>
+
+</main>
+
+<script src="site.js?v=2026121701"></script>
+<script src="img/photos.js?v=2026121604"></script>
+<script src="viz.js?v=2026121701"></script>
+</body>
+</html>

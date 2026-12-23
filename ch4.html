@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คาบที่ 4: การตรวจจับขอบและ Thresholding — Image Lab</title>
+<link rel="icon" type="image/png" href="favicon.png?v=1">
+<link rel="stylesheet" href="style.css?v=2026121701">
+</head>
+<body>
+
+<main>
+  <div class="eyebrow">Chapter 04 — คาบที่ 4</div>
+  <h1>การตรวจจับขอบและ Thresholding — หาเส้นขอบและแยกวัตถุออกจากพื้นหลัง</h1>
+  <p class="lead">เมื่อจบคาบนี้ เราจะหาขอบด้วย gradient เข้าใจขั้นตอนของ Canny และแยกวัตถุออกจากพื้นหลังด้วย threshold ได้ แม้แสงจะไม่สม่ำเสมอ</p>
+
+  <div class="note">
+    <b>สิ่งที่จะทำได้หลังจบคาบ</b><br>
+    1. อธิบายได้ว่าขอบคือการเปลี่ยนแปลงความสว่างอย่างฉับพลัน และคำนวณ Gx, Gy ขนาดและทิศของ gradient ด้วย Sobel ได้<br>
+    2. อธิบายว่าทำไมต้องเบลอก่อนหาขอบ และบอกขั้นตอนของ Canny ได้ครบทั้ง 4 ขั้น<br>
+    3. แปลงภาพเป็นภาพขาวดำด้วย global threshold, Otsu และ adaptive threshold และเลือกวิธีที่เหมาะกับภาพได้<br>
+    4. ตรวจภาพเบลอด้วยความแปรปรวนของ Laplacian
+  </div>
+
+  <h2>4.0 ทฤษฎี: ขอบคือที่ที่อนุพันธ์มีค่ามาก</h2>
+
+  <p>ก่อนพูดถึงคณิตศาสตร์ ลองนึกว่าเราเดินไปตามแถวหนึ่งของภาพจากซ้ายไปขวา แล้วจดว่า<b>ความสว่างเปลี่ยนไปเท่าไรเมื่อขยับไปหนึ่ง pixel</b> บนพื้นที่สีเดียวกัน เช่น ผนังหรือท้องฟ้า ค่าแทบไม่เปลี่ยน แต่ตรงรอยต่อระหว่างวัตถุมืดกับพื้นหลังสว่าง ค่าจะเปลี่ยนทีละมาก ๆ ตรงนั้นแหละที่ตาเรามองเห็นเป็น "เส้นขอบ"</p>
+  <p>"ค่าที่เปลี่ยนไปเมื่อขยับไปนิดหนึ่ง" คือความหมายของ<b>อนุพันธ์</b> ประโยค "ขอบคือที่ที่อนุพันธ์มีค่ามาก" จึงแปลเป็นภาษาธรรมดาได้ว่า <b>ขอบคือที่ที่สีเปลี่ยนเร็ว</b> เปรียบได้กับการเดินขึ้นเขา ทางราบคือพื้นสีเดียวกัน ส่วนหน้าผาที่ชันมากคือขอบ อนุพันธ์ก็คือความชันของทางนั่นเอง</p>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 580 255" role="img" aria-label="ความสว่าง 10 pixel และค่าที่เปลี่ยนไประหว่าง pixel"><text class="lbl" x="8" y="56" style="font-size:11px">ความสว่าง</text><rect x="60" y="30" width="44" height="44" fill="rgb(40,40,40)" stroke="var(--rule-2)"/><text class="num" x="82.0" y="56.0" fill="#fff" style="font-size:13px">40</text><rect x="104" y="30" width="44" height="44" fill="rgb(42,42,42)" stroke="var(--rule-2)"/><text class="num" x="126.0" y="56.0" fill="#fff" style="font-size:13px">42</text><rect x="148" y="30" width="44" height="44" fill="rgb(41,41,41)" stroke="var(--rule-2)"/><text class="num" x="170.0" y="56.0" fill="#fff" style="font-size:13px">41</text><rect x="192" y="30" width="44" height="44" fill="rgb(45,45,45)" stroke="var(--rule-2)"/><text class="num" x="214.0" y="56.0" fill="#fff" style="font-size:13px">45</text><rect x="236" y="30" width="44" height="44" fill="rgb(120,120,120)" stroke="var(--rule-2)"/><text class="num" x="258.0" y="56.0" fill="#fff" style="font-size:13px">120</text><rect x="280" y="30" width="44" height="44" fill="rgb(200,200,200)" stroke="var(--rule-2)"/><text class="num" x="302.0" y="56.0" fill="#000" style="font-size:13px">200</text><rect x="324" y="30" width="44" height="44" fill="rgb(205,205,205)" stroke="var(--rule-2)"/><text class="num" x="346.0" y="56.0" fill="#000" style="font-size:13px">205</text><rect x="368" y="30" width="44" height="44" fill="rgb(203,203,203)" stroke="var(--rule-2)"/><text class="num" x="390.0" y="56.0" fill="#000" style="font-size:13px">203</text><rect x="412" y="30" width="44" height="44" fill="rgb(204,204,204)" stroke="var(--rule-2)"/><text class="num" x="434.0" y="56.0" fill="#000" style="font-size:13px">204</text><rect x="456" y="30" width="44" height="44" fill="rgb(206,206,206)" stroke="var(--rule-2)"/><text class="num" x="478.0" y="56.0" fill="#000" style="font-size:13px">206</text><text class="lbl" x="82.0" y="22" style="font-size:10px" text-anchor="middle">0</text><text class="lbl" x="126.0" y="22" style="font-size:10px" text-anchor="middle">1</text><text class="lbl" x="170.0" y="22" style="font-size:10px" text-anchor="middle">2</text><text class="lbl" x="214.0" y="22" style="font-size:10px" text-anchor="middle">3</text><text class="lbl" x="258.0" y="22" style="font-size:10px" text-anchor="middle">4</text><text class="lbl" x="302.0" y="22" style="font-size:10px" text-anchor="middle">5</text><text class="lbl" x="346.0" y="22" style="font-size:10px" text-anchor="middle">6</text><text class="lbl" x="390.0" y="22" style="font-size:10px" text-anchor="middle">7</text><text class="lbl" x="434.0" y="22" style="font-size:10px" text-anchor="middle">8</text><text class="lbl" x="478.0" y="22" style="font-size:10px" text-anchor="middle">9</text><g class="fig-step s0"><text class="lbl" x="60" y="100" style="font-size:13px" fill="var(--accent-hot)">ถ้าเดินจากซ้ายไปขวา ตรงไหนที่ "สีเปลี่ยน" ชัดที่สุด?</text></g><g class="fig-step s1"><text class="lbl" x="8" y="110" style="font-size:11px">เปลี่ยนไป</text><rect x="63" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="82.0" y="111" fill="var(--ink)" style="font-size:12px"></text><rect x="107" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="126.0" y="111" fill="var(--ink)" style="font-size:12px">1</text><rect x="151" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="170.0" y="111" fill="var(--ink)" style="font-size:12px">3</text><rect x="195" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="214.0" y="111" fill="var(--ink)" style="font-size:12px">79</text><rect x="239" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="258.0" y="111" fill="var(--ink)" style="font-size:12px">155</text><rect x="283" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="302.0" y="111" fill="var(--ink)" style="font-size:12px">85</text><rect x="327" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="346.0" y="111" fill="var(--ink)" style="font-size:12px">3</text><rect x="371" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="390.0" y="111" fill="var(--ink)" style="font-size:12px">-1</text><rect x="415" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="434.0" y="111" fill="var(--ink)" style="font-size:12px">3</text><rect x="459" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="478.0" y="111" fill="var(--ink)" style="font-size:12px"></text><text class="lbl" x="60" y="146" style="font-size:12px">แต่ละช่อง = ค่าทางขวาลบค่าทางซ้าย เช่น ช่อง 4 คือ 200 − 45 = 155</text></g><g class="fig-step s2"><text class="lbl" x="8" y="110" style="font-size:11px">เปลี่ยนไป</text><rect x="63" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="82.0" y="111" fill="var(--ink)" style="font-size:12px"></text><rect x="107" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="126.0" y="111" fill="var(--ink)" style="font-size:12px">1</text><rect x="151" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="170.0" y="111" fill="var(--ink)" style="font-size:12px">3</text><rect x="195" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="214.0" y="111" fill="var(--ink)" style="font-size:12px">79</text><rect x="239" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="258.0" y="111" fill="var(--ink)" style="font-size:12px">155</text><rect x="283" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="302.0" y="111" fill="var(--ink)" style="font-size:12px">85</text><rect x="327" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="346.0" y="111" fill="var(--ink)" style="font-size:12px">3</text><rect x="371" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="390.0" y="111" fill="var(--ink)" style="font-size:12px">-1</text><rect x="415" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="434.0" y="111" fill="var(--ink)" style="font-size:12px">3</text><rect x="459" y="92" width="38" height="28" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="478.0" y="111" fill="var(--ink)" style="font-size:12px"></text><rect x="112" y="219.6" width="28" height="0.5" fill="var(--rule-2)"/><rect x="156" y="218.7" width="28" height="1.4" fill="var(--rule-2)"/><rect x="200" y="184.4" width="28" height="35.6" fill="var(--accent-hot)"/><rect x="244" y="150.2" width="28" height="69.8" fill="var(--accent-hot)"/><rect x="288" y="181.8" width="28" height="38.2" fill="var(--accent-hot)"/><rect x="332" y="218.7" width="28" height="1.4" fill="var(--rule-2)"/><rect x="376" y="219.6" width="28" height="0.5" fill="var(--rule-2)"/><rect x="420" y="218.7" width="28" height="1.4" fill="var(--rule-2)"/><line x1="60" y1="220" x2="500" y2="220" stroke="var(--ink-soft)"/><rect x="192" y="26" width="132" height="52" fill="none" stroke="var(--wrong)" stroke-width="3"/><text class="lbl" x="508" y="170" style="font-size:12px" fill="var(--accent-hot)">ยอดสูง</text><text class="lbl" x="508" y="186" style="font-size:12px" fill="var(--accent-hot)">= ขอบ</text><text class="lbl" x="60" y="244" style="font-size:12px">ตรงพื้นสีเดียวกัน ค่าที่เปลี่ยนใกล้ 0 ตรงรอยต่อมืดกับสว่าง ค่าพุ่งสูง ยอดอยู่ที่ช่อง 4 ซึ่งอยู่กลางทางลาด</text></g></svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="2" step="1" value="0" aria-label="เลื่อนดูการหาขอบจากตัวเลข">
+      <span class="fig-ctl-label"><span class="fig-step s0">ลองหาขอบด้วยตา</span><span class="fig-step s1">คิดค่าที่เปลี่ยน</span><span class="fig-step s2">ยอดสูงคือขอบ</span></span>
+    </label>
+    <figcaption><b>หาขอบจากตัวเลข 10 pixel</b> — ไม่ต้องดูภาพก็หาขอบได้ เพียงลบค่าของ pixel ข้างเคียง แล้วดูว่าช่องไหนได้ค่ามากที่สุด</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="edgeprofile" data-photos="camera,coffee,chelsea" data-row="0.45">
+    <h4>เดินตามแถวบนภาพจริง</h4>
+    <p>ลากขึ้นลงบนภาพเพื่อเลือกแถว กราฟ ① คือความสว่างตามแถวนั้น กราฟ ② คือค่าที่เปลี่ยนไปในแต่ละจุด จุดที่กราฟ ② สูงกว่าเส้นประจะถูกทำเครื่องหมายสีแดงบนภาพ สังเกตว่าจุดแดงตกอยู่บนเส้นขอบของวัตถุพอดี และภาพ ③ คือผลเมื่อทำแบบเดียวกันทุกแถว</p>
+  </div>
+
+  <p>ในภาษาคณิตศาสตร์ กราฟ ① คือฟังก์ชันความสว่าง และกราฟ ② คือ<b>อนุพันธ์อันดับ 1</b> ของมัน ขอบจึงอยู่ที่ยอดของอนุพันธ์อันดับ 1 ถ้าหาอนุพันธ์ซ้ำอีกครั้ง (อนุพันธ์อันดับ 2) ค่าจะเปลี่ยนจากบวกเป็นลบตรงขอบพอดี ซึ่งเป็นอีกวิธีหนึ่งในการหาขอบ</p>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 500 210" role="img" aria-label="ความสว่างข้ามขอบ อนุพันธ์อันดับหนึ่งและสอง">
+<line x1="50" y1="30" x2="50" y2="180" stroke="var(--ink-soft)"/><line x1="50" y1="180" x2="450" y2="180" stroke="var(--ink-soft)"/><line x1="250.0" y1="30" x2="250.0" y2="180" stroke="var(--rule-2)" stroke-dasharray="4 3"/><text class="lbl" x="250.0" y="196" text-anchor="middle" style="font-size:11px">ตำแหน่งขอบ</text><g class="fig-step s0"><polyline points="50.0,156.5 52.0,156.5 54.0,156.5 56.0,156.5 58.0,156.5 60.0,156.5 62.0,156.4 64.0,156.4 66.0,156.4 68.0,156.4 70.0,156.4 72.0,156.4 74.0,156.4 76.0,156.4 78.0,156.4 80.0,156.4 82.0,156.4 84.0,156.4 86.0,156.4 88.0,156.4 90.0,156.4 92.0,156.4 94.0,156.4 96.0,156.4 98.0,156.4 100.0,156.4 102.0,156.3 104.0,156.3 106.0,156.3 108.0,156.3 110.0,156.3 112.0,156.3 114.0,156.3 116.0,156.2 118.0,156.2 120.0,156.2 122.0,156.2 124.0,156.1 126.0,156.1 128.0,156.1 130.0,156.0 132.0,156.0 134.0,155.9 136.0,155.9 138.0,155.8 140.0,155.8 142.0,155.7 144.0,155.6 146.0,155.6 148.0,155.5 150.0,155.4 152.0,155.3 154.0,155.2 156.0,155.0 158.0,154.9 160.0,154.8 162.0,154.6 164.0,154.4 166.0,154.2 168.0,154.0 170.0,153.8 172.0,153.6 174.0,153.3 176.0,153.0 178.0,152.7 180.0,152.4 182.0,152.0 184.0,151.6 186.0,151.2 188.0,150.7 190.0,150.2 192.0,149.6 194.0,149.0 196.0,148.4 198.0,147.7 200.0,146.9 202.0,146.1 204.0,145.3 206.0,144.3 208.0,143.3 210.0,142.3 212.0,141.2 214.0,140.0 216.0,138.7 218.0,137.3 220.0,135.9 222.0,134.4 224.0,132.8 226.0,131.1 228.0,129.4 230.0,127.6 232.0,125.7 234.0,123.7 236.0,121.7 238.0,119.7 240.0,117.5 242.0,115.4 244.0,113.2 246.0,111.0 248.0,108.7 250.0,106.5 252.0,104.2 254.0,102.0 256.0,99.8 258.0,97.6 260.0,95.4 262.0,93.3 264.0,91.2 266.0,89.2 268.0,87.3 270.0,85.4 272.0,83.6 274.0,81.8 276.0,80.2 278.0,78.6 280.0,77.1 282.0,75.6 284.0,74.3 286.0,73.0 288.0,71.8 290.0,70.7 292.0,69.6 294.0,68.6 296.0,67.7 298.0,66.8 300.0,66.0 302.0,65.3 304.0,64.6 306.0,63.9 308.0,63.3 310.0,62.8 312.0,62.3 314.0,61.8 316.0,61.4 318.0,60.9 320.0,60.6 322.0,60.2 324.0,59.9 326.0,59.6 328.0,59.4 330.0,59.1 332.0,58.9 334.0,58.7 336.0,58.5 338.0,58.3 340.0,58.2 342.0,58.0 344.0,57.9 346.0,57.8 348.0,57.7 350.0,57.6 352.0,57.5 354.0,57.4 356.0,57.3 358.0,57.2 360.0,57.2 362.0,57.1 364.0,57.1 366.0,57.0 368.0,57.0 370.0,56.9 372.0,56.9 374.0,56.8 376.0,56.8 378.0,56.8 380.0,56.8 382.0,56.7 384.0,56.7 386.0,56.7 388.0,56.7 390.0,56.7 392.0,56.6 394.0,56.6 396.0,56.6 398.0,56.6 400.0,56.6 402.0,56.6 404.0,56.6 406.0,56.6 408.0,56.6 410.0,56.5 412.0,56.5 414.0,56.5 416.0,56.5 418.0,56.5 420.0,56.5 422.0,56.5 424.0,56.5 426.0,56.5 428.0,56.5 430.0,56.5 432.0,56.5 434.0,56.5 436.0,56.5 438.0,56.5 440.0,56.5 442.0,56.5 444.0,56.5 446.0,56.5 448.0,56.5 450.0,56.5" fill="none" stroke="var(--accent)" stroke-width="2.5"/><text class="lbl" x="58" y="42" fill="var(--accent-hot)" style="font-size:12px">ความสว่างตามแนวหนึ่งแถว: มืดแล้วสว่างขึ้นฉับพลัน</text></g><g class="fig-step s1"><polyline points="50.0,156.5 52.0,156.5 54.0,156.5 56.0,156.5 58.0,156.5 60.0,156.5 62.0,156.4 64.0,156.4 66.0,156.4 68.0,156.4 70.0,156.4 72.0,156.4 74.0,156.4 76.0,156.4 78.0,156.4 80.0,156.4 82.0,156.4 84.0,156.4 86.0,156.4 88.0,156.4 90.0,156.4 92.0,156.4 94.0,156.4 96.0,156.4 98.0,156.4 100.0,156.4 102.0,156.3 104.0,156.3 106.0,156.3 108.0,156.3 110.0,156.3 112.0,156.3 114.0,156.3 116.0,156.2 118.0,156.2 120.0,156.2 122.0,156.2 124.0,156.1 126.0,156.1 128.0,156.1 130.0,156.0 132.0,156.0 134.0,155.9 136.0,155.9 138.0,155.8 140.0,155.8 142.0,155.7 144.0,155.6 146.0,155.6 148.0,155.5 150.0,155.4 152.0,155.3 154.0,155.2 156.0,155.0 158.0,154.9 160.0,154.8 162.0,154.6 164.0,154.4 166.0,154.2 168.0,154.0 170.0,153.8 172.0,153.6 174.0,153.3 176.0,153.0 178.0,152.7 180.0,152.4 182.0,152.0 184.0,151.6 186.0,151.2 188.0,150.7 190.0,150.2 192.0,149.6 194.0,149.0 196.0,148.4 198.0,147.7 200.0,146.9 202.0,146.1 204.0,145.3 206.0,144.3 208.0,143.3 210.0,142.3 212.0,141.2 214.0,140.0 216.0,138.7 218.0,137.3 220.0,135.9 222.0,134.4 224.0,132.8 226.0,131.1 228.0,129.4 230.0,127.6 232.0,125.7 234.0,123.7 236.0,121.7 238.0,119.7 240.0,117.5 242.0,115.4 244.0,113.2 246.0,111.0 248.0,108.7 250.0,106.5 252.0,104.2 254.0,102.0 256.0,99.8 258.0,97.6 260.0,95.4 262.0,93.3 264.0,91.2 266.0,89.2 268.0,87.3 270.0,85.4 272.0,83.6 274.0,81.8 276.0,80.2 278.0,78.6 280.0,77.1 282.0,75.6 284.0,74.3 286.0,73.0 288.0,71.8 290.0,70.7 292.0,69.6 294.0,68.6 296.0,67.7 298.0,66.8 300.0,66.0 302.0,65.3 304.0,64.6 306.0,63.9 308.0,63.3 310.0,62.8 312.0,62.3 314.0,61.8 316.0,61.4 318.0,60.9 320.0,60.6 322.0,60.2 324.0,59.9 326.0,59.6 328.0,59.4 330.0,59.1 332.0,58.9 334.0,58.7 336.0,58.5 338.0,58.3 340.0,58.2 342.0,58.0 344.0,57.9 346.0,57.8 348.0,57.7 350.0,57.6 352.0,57.5 354.0,57.4 356.0,57.3 358.0,57.2 360.0,57.2 362.0,57.1 364.0,57.1 366.0,57.0 368.0,57.0 370.0,56.9 372.0,56.9 374.0,56.8 376.0,56.8 378.0,56.8 380.0,56.8 382.0,56.7 384.0,56.7 386.0,56.7 388.0,56.7 390.0,56.7 392.0,56.6 394.0,56.6 396.0,56.6 398.0,56.6 400.0,56.6 402.0,56.6 404.0,56.6 406.0,56.6 408.0,56.6 410.0,56.5 412.0,56.5 414.0,56.5 416.0,56.5 418.0,56.5 420.0,56.5 422.0,56.5 424.0,56.5 426.0,56.5 428.0,56.5 430.0,56.5 432.0,56.5 434.0,56.5 436.0,56.5 438.0,56.5 440.0,56.5 442.0,56.5 444.0,56.5 446.0,56.5 448.0,56.5 450.0,56.5" fill="none" stroke="var(--rule-2)" stroke-width="1.5"/><polyline points="50.0,179.9 52.0,179.9 54.0,179.9 56.0,179.9 58.0,179.9 60.0,179.9 62.0,179.9 64.0,179.9 66.0,179.9 68.0,179.8 70.0,179.8 72.0,179.8 74.0,179.8 76.0,179.8 78.0,179.8 80.0,179.7 82.0,179.7 84.0,179.7 86.0,179.6 88.0,179.6 90.0,179.6 92.0,179.5 94.0,179.5 96.0,179.4 98.0,179.4 100.0,179.3 102.0,179.3 104.0,179.2 106.0,179.1 108.0,179.0 110.0,179.0 112.0,178.9 114.0,178.7 116.0,178.6 118.0,178.5 120.0,178.4 122.0,178.2 124.0,178.0 126.0,177.9 128.0,177.7 130.0,177.4 132.0,177.2 134.0,176.9 136.0,176.7 138.0,176.3 140.0,176.0 142.0,175.6 144.0,175.2 146.0,174.8 148.0,174.3 150.0,173.8 152.0,173.2 154.0,172.6 156.0,171.9 158.0,171.2 160.0,170.4 162.0,169.5 164.0,168.5 166.0,167.5 168.0,166.4 170.0,165.2 172.0,163.9 174.0,162.4 176.0,160.9 178.0,159.2 180.0,157.4 182.0,155.5 184.0,153.4 186.0,151.2 188.0,148.8 190.0,146.2 192.0,143.5 194.0,140.6 196.0,137.4 198.0,134.1 200.0,130.6 202.0,127.0 204.0,123.1 206.0,119.0 208.0,114.8 210.0,110.4 212.0,105.8 214.0,101.1 216.0,96.3 218.0,91.4 220.0,86.5 222.0,81.6 224.0,76.7 226.0,71.8 228.0,67.1 230.0,62.5 232.0,58.2 234.0,54.1 236.0,50.4 238.0,47.1 240.0,44.1 242.0,41.7 244.0,39.7 246.0,38.3 248.0,37.4 250.0,37.1 252.0,37.4 254.0,38.3 256.0,39.7 258.0,41.7 260.0,44.1 262.0,47.1 264.0,50.4 266.0,54.1 268.0,58.2 270.0,62.5 272.0,67.1 274.0,71.8 276.0,76.7 278.0,81.6 280.0,86.5 282.0,91.4 284.0,96.3 286.0,101.1 288.0,105.8 290.0,110.4 292.0,114.8 294.0,119.0 296.0,123.1 298.0,127.0 300.0,130.6 302.0,134.1 304.0,137.4 306.0,140.6 308.0,143.5 310.0,146.2 312.0,148.8 314.0,151.2 316.0,153.4 318.0,155.5 320.0,157.4 322.0,159.2 324.0,160.9 326.0,162.4 328.0,163.9 330.0,165.2 332.0,166.4 334.0,167.5 336.0,168.5 338.0,169.5 340.0,170.4 342.0,171.2 344.0,171.9 346.0,172.6 348.0,173.2 350.0,173.8 352.0,174.3 354.0,174.8 356.0,175.2 358.0,175.6 360.0,176.0 362.0,176.3 364.0,176.7 366.0,176.9 368.0,177.2 370.0,177.4 372.0,177.7 374.0,177.9 376.0,178.0 378.0,178.2 380.0,178.4 382.0,178.5 384.0,178.6 386.0,178.7 388.0,178.9 390.0,179.0 392.0,179.0 394.0,179.1 396.0,179.2 398.0,179.3 400.0,179.3 402.0,179.4 404.0,179.4 406.0,179.5 408.0,179.5 410.0,179.6 412.0,179.6 414.0,179.6 416.0,179.7 418.0,179.7 420.0,179.7 422.0,179.8 424.0,179.8 426.0,179.8 428.0,179.8 430.0,179.8 432.0,179.8 434.0,179.9 436.0,179.9 438.0,179.9 440.0,179.9 442.0,179.9 444.0,179.9 446.0,179.9 448.0,179.9 450.0,179.9" fill="none" stroke="var(--accent-hot)" stroke-width="2.5"/><text class="lbl" x="58" y="42" fill="var(--accent-hot)" style="font-size:12px">อนุพันธ์อันดับ 1: มียอดสูงสุดตรงขอบ (ใช้ใน Sobel และ Canny)</text></g><g class="fig-step s2"><polyline points="50.0,156.5 52.0,156.5 54.0,156.5 56.0,156.5 58.0,156.5 60.0,156.5 62.0,156.4 64.0,156.4 66.0,156.4 68.0,156.4 70.0,156.4 72.0,156.4 74.0,156.4 76.0,156.4 78.0,156.4 80.0,156.4 82.0,156.4 84.0,156.4 86.0,156.4 88.0,156.4 90.0,156.4 92.0,156.4 94.0,156.4 96.0,156.4 98.0,156.4 100.0,156.4 102.0,156.3 104.0,156.3 106.0,156.3 108.0,156.3 110.0,156.3 112.0,156.3 114.0,156.3 116.0,156.2 118.0,156.2 120.0,156.2 122.0,156.2 124.0,156.1 126.0,156.1 128.0,156.1 130.0,156.0 132.0,156.0 134.0,155.9 136.0,155.9 138.0,155.8 140.0,155.8 142.0,155.7 144.0,155.6 146.0,155.6 148.0,155.5 150.0,155.4 152.0,155.3 154.0,155.2 156.0,155.0 158.0,154.9 160.0,154.8 162.0,154.6 164.0,154.4 166.0,154.2 168.0,154.0 170.0,153.8 172.0,153.6 174.0,153.3 176.0,153.0 178.0,152.7 180.0,152.4 182.0,152.0 184.0,151.6 186.0,151.2 188.0,150.7 190.0,150.2 192.0,149.6 194.0,149.0 196.0,148.4 198.0,147.7 200.0,146.9 202.0,146.1 204.0,145.3 206.0,144.3 208.0,143.3 210.0,142.3 212.0,141.2 214.0,140.0 216.0,138.7 218.0,137.3 220.0,135.9 222.0,134.4 224.0,132.8 226.0,131.1 228.0,129.4 230.0,127.6 232.0,125.7 234.0,123.7 236.0,121.7 238.0,119.7 240.0,117.5 242.0,115.4 244.0,113.2 246.0,111.0 248.0,108.7 250.0,106.5 252.0,104.2 254.0,102.0 256.0,99.8 258.0,97.6 260.0,95.4 262.0,93.3 264.0,91.2 266.0,89.2 268.0,87.3 270.0,85.4 272.0,83.6 274.0,81.8 276.0,80.2 278.0,78.6 280.0,77.1 282.0,75.6 284.0,74.3 286.0,73.0 288.0,71.8 290.0,70.7 292.0,69.6 294.0,68.6 296.0,67.7 298.0,66.8 300.0,66.0 302.0,65.3 304.0,64.6 306.0,63.9 308.0,63.3 310.0,62.8 312.0,62.3 314.0,61.8 316.0,61.4 318.0,60.9 320.0,60.6 322.0,60.2 324.0,59.9 326.0,59.6 328.0,59.4 330.0,59.1 332.0,58.9 334.0,58.7 336.0,58.5 338.0,58.3 340.0,58.2 342.0,58.0 344.0,57.9 346.0,57.8 348.0,57.7 350.0,57.6 352.0,57.5 354.0,57.4 356.0,57.3 358.0,57.2 360.0,57.2 362.0,57.1 364.0,57.1 366.0,57.0 368.0,57.0 370.0,56.9 372.0,56.9 374.0,56.8 376.0,56.8 378.0,56.8 380.0,56.8 382.0,56.7 384.0,56.7 386.0,56.7 388.0,56.7 390.0,56.7 392.0,56.6 394.0,56.6 396.0,56.6 398.0,56.6 400.0,56.6 402.0,56.6 404.0,56.6 406.0,56.6 408.0,56.6 410.0,56.5 412.0,56.5 414.0,56.5 416.0,56.5 418.0,56.5 420.0,56.5 422.0,56.5 424.0,56.5 426.0,56.5 428.0,56.5 430.0,56.5 432.0,56.5 434.0,56.5 436.0,56.5 438.0,56.5 440.0,56.5 442.0,56.5 444.0,56.5 446.0,56.5 448.0,56.5 450.0,56.5" fill="none" stroke="var(--rule-2)" stroke-width="1.5"/><line x1="50" y1="105.0" x2="450" y2="105.0" stroke="var(--rule-2)" stroke-dasharray="2 3"/><polyline points="50.0,104.9 52.0,104.9 54.0,104.9 56.0,104.9 58.0,104.9 60.0,104.9 62.0,104.8 64.0,104.8 66.0,104.8 68.0,104.8 70.0,104.8 72.0,104.8 74.0,104.7 76.0,104.7 78.0,104.7 80.0,104.6 82.0,104.6 84.0,104.6 86.0,104.5 88.0,104.5 90.0,104.4 92.0,104.4 94.0,104.3 96.0,104.3 98.0,104.2 100.0,104.1 102.0,104.0 104.0,104.0 106.0,103.9 108.0,103.8 110.0,103.6 112.0,103.5 114.0,103.4 116.0,103.2 118.0,103.1 120.0,102.9 122.0,102.7 124.0,102.5 126.0,102.2 128.0,102.0 130.0,101.7 132.0,101.4 134.0,101.0 136.0,100.7 138.0,100.3 140.0,99.9 142.0,99.4 144.0,98.9 146.0,98.3 148.0,97.7 150.0,97.1 152.0,96.4 154.0,95.6 156.0,94.8 158.0,93.8 160.0,92.9 162.0,91.8 164.0,90.7 166.0,89.4 168.0,88.1 170.0,86.7 172.0,85.2 174.0,83.6 176.0,81.8 178.0,80.0 180.0,78.0 182.0,76.0 184.0,73.8 186.0,71.5 188.0,69.1 190.0,66.6 192.0,64.0 194.0,61.3 196.0,58.6 198.0,55.8 200.0,53.0 202.0,50.3 204.0,47.5 206.0,44.9 208.0,42.4 210.0,40.2 212.0,38.1 214.0,36.4 216.0,35.0 218.0,34.0 220.0,33.6 222.0,33.7 224.0,34.4 226.0,35.8 228.0,37.9 230.0,40.7 232.0,44.3 234.0,48.6 236.0,53.7 238.0,59.6 240.0,66.0 242.0,73.1 244.0,80.6 246.0,88.5 248.0,96.7 250.0,105.0 252.0,113.3 254.0,121.5 256.0,129.4 258.0,136.9 260.0,144.0 262.0,150.4 264.0,156.3 266.0,161.4 268.0,165.7 270.0,169.3 272.0,172.1 274.0,174.2 276.0,175.6 278.0,176.3 280.0,176.4 282.0,176.0 284.0,175.0 286.0,173.6 288.0,171.9 290.0,169.8 292.0,167.6 294.0,165.1 296.0,162.5 298.0,159.7 300.0,157.0 302.0,154.2 304.0,151.4 306.0,148.7 308.0,146.0 310.0,143.4 312.0,140.9 314.0,138.5 316.0,136.2 318.0,134.0 320.0,132.0 322.0,130.0 324.0,128.2 326.0,126.4 328.0,124.8 330.0,123.3 332.0,121.9 334.0,120.6 336.0,119.3 338.0,118.2 340.0,117.1 342.0,116.2 344.0,115.2 346.0,114.4 348.0,113.6 350.0,112.9 352.0,112.3 354.0,111.7 356.0,111.1 358.0,110.6 360.0,110.1 362.0,109.7 364.0,109.3 366.0,109.0 368.0,108.6 370.0,108.3 372.0,108.0 374.0,107.8 376.0,107.5 378.0,107.3 380.0,107.1 382.0,106.9 384.0,106.8 386.0,106.6 388.0,106.5 390.0,106.4 392.0,106.2 394.0,106.1 396.0,106.0 398.0,106.0 400.0,105.9 402.0,105.8 404.0,105.7 406.0,105.7 408.0,105.6 410.0,105.6 412.0,105.5 414.0,105.5 416.0,105.4 418.0,105.4 420.0,105.4 422.0,105.3 424.0,105.3 426.0,105.3 428.0,105.2 430.0,105.2 432.0,105.2 434.0,105.2 436.0,105.2 438.0,105.2 440.0,105.1 442.0,105.1 444.0,105.1 446.0,105.1 448.0,105.1 450.0,105.1" fill="none" stroke="var(--accent-hot)" stroke-width="2.5"/><text class="lbl" x="58" y="42" fill="var(--accent-hot)" style="font-size:12px">อนุพันธ์อันดับ 2: ตัดผ่านศูนย์ตรงขอบ (ใช้ใน Laplacian)</text></g></svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="2" step="1" value="0" aria-label="เลื่อนดูความสว่างและอนุพันธ์">
+      <span class="fig-ctl-label"><span class="fig-step s0">ความสว่าง</span><span class="fig-step s1">อนุพันธ์อันดับ 1</span><span class="fig-step s2">อนุพันธ์อันดับ 2</span></span>
+    </label>
+    <figcaption><b>ขอบในมุมของอนุพันธ์</b> — ตัวหาขอบแบบ Sobel และ Canny มองหายอดของอนุพันธ์อันดับ 1 ส่วน Laplacian มองหาจุดที่อนุพันธ์อันดับ 2 เปลี่ยนเครื่องหมาย</figcaption>
+  </figure>
+
+  <h3>อนุพันธ์ในภาพดิจิทัล</h3>
+  <p>ภาพดิจิทัลไม่ได้ต่อเนื่อง เราจึงประมาณอนุพันธ์ด้วยผลต่างของ pixel ข้างเคียง เช่น ค่าทางขวาลบค่าทางซ้าย ซึ่งเขียนเป็น kernel [−1, 0, 1] ได้ เพราะภาพมีสองมิติ อนุพันธ์จึงมีสองทิศ คือแนวนอน (G<sub>x</sub>) และแนวตั้ง (G<sub>y</sub>) รวมกันเป็นเวกเตอร์ที่เรียกว่า <b>gradient</b></p>
+
+  <table>
+    <tr><th>ค่า</th><th>สูตร</th><th>ความหมาย</th></tr>
+    <tr><td>ขนาดของ gradient</td><td>√(G<sub>x</sub>² + G<sub>y</sub>²) หรือประมาณด้วย |G<sub>x</sub>| + |G<sub>y</sub>|</td><td>ขอบชัดแค่ไหน</td></tr>
+    <tr><td>ทิศของ gradient</td><td>θ = atan2(G<sub>y</sub>, G<sub>x</sub>)</td><td>ทิศที่สว่างขึ้นเร็วที่สุด ซึ่ง<b>ตั้งฉากกับขอบ</b></td></tr>
+  </table>
+
+  <h3>ราคาที่ต้องจ่าย: อนุพันธ์ไวต่อ noise</h3>
+  <p>noise คือการเปลี่ยนแปลงเล็ก ๆ ที่เกิดขึ้นเร็วมาก อนุพันธ์จึงขยาย noise ไปด้วย จึงต้องเบลอก่อนหาขอบ แต่การเบลอก็มีสองด้าน ถ้าเบลอน้อยไป noise ยังอยู่ ถ้าเบลอมากไป ตำแหน่งขอบจะคลาดเคลื่อนและขอบเล็ก ๆ จะหายไป Canny จึงเลือกใช้ Gaussian ซึ่งสมดุลระหว่างสองเรื่องนี้ได้ดี</p>
+
+  <h3>Thresholding: แยกวัตถุออกจากพื้นหลัง</h3>
+  <p>การแยกวัตถุ (segmentation) ที่ง่ายที่สุดคือเลือกค่า <b>T</b> แล้วให้ pixel ที่สว่างกว่า T เป็นวัตถุ ส่วนที่เหลือเป็นพื้นหลัง คำถามสำคัญคือ<b>จะเลือก T อย่างไร</b> ซึ่งมีหลายแนวทาง</p>
+  <table>
+    <tr><th>วิธี</th><th>เลือก T อย่างไร</th></tr>
+    <tr><td>ค่าคงที่</td><td>ตั้งเอง เช่น 128 ใช้ได้เมื่อวัตถุกับพื้นหลังต่างกันชัดและแสงคงที่</td></tr>
+    <tr><td>Isodata</td><td>แบ่งเป็นสองกลุ่มด้วย T เริ่มต้น หาค่าเฉลี่ยของแต่ละกลุ่ม แล้วให้ T ใหม่เป็นค่ากลางของสองค่าเฉลี่ย ทำซ้ำจนไม่เปลี่ยน</td></tr>
+    <tr><td>Otsu</td><td>ลองทุก T แล้วเลือกค่าที่ทำให้สองกลุ่ม<b>แยกจากกันได้มากที่สุด</b> (ความแปรปรวนระหว่างกลุ่มสูงสุด)</td></tr>
+    <tr><td>แบบทีละบริเวณ (adaptive)</td><td>แบ่งภาพเป็นบริเวณเล็ก ๆ แล้วใช้ T ของแต่ละบริเวณ เหมาะกับภาพที่แสงไม่สม่ำเสมอ</td></tr>
+  </table>
+
+  <p class="viz-credit">เรียบเรียงจาก I.T. Young, J.J. Gerbrands และ L.J. van Vliet, <i>Fundamentals of Image Processing</i> (TU Delft) หัวข้อ 9.5 และ 10.3 และเอกสารประกอบการสอน <i>Digital Image Processing</i> (MRCET) Unit IV</p>
+
+  <div class="quiz check">
+    <div class="q" data-n="C0">ทิศของ gradient ที่ขอบสัมพันธ์กับแนวของขอบอย่างไร?</div>
+    <button class="choice">ขนานกับขอบ</button>
+    <button class="choice" data-correct>ตั้งฉากกับขอบ</button>
+    <button class="choice">ไม่เกี่ยวกัน</button>
+    <div class="explain">gradient ชี้ไปทางที่ความสว่างเปลี่ยนเร็วที่สุด ซึ่งคือการข้ามขอบ จึงตั้งฉากกับแนวขอบ ถ้าเดินขนานไปตามขอบ ความสว่างแทบไม่เปลี่ยน</div>
+  </div>
+
+  <h2>4.1 Gradient ด้วย Sobel</h2>
+
+  <p>Sobel ใช้ kernel 3 × 3 สองตัว ตัวหนึ่งหา G<sub>x</sub> (ขวาลบซ้าย ตอบสนองต่อขอบแนวตั้ง) อีกตัวหา G<sub>y</sub> (ล่างลบบน ตอบสนองต่อขอบแนวนอน) แต่ละตัวคืออนุพันธ์ในทิศหนึ่งคูณกับการเบลอ [1, 2, 1] ในอีกทิศ ซึ่งเป็นการแยกทำทีละแนว (separable) แบบที่เรียนในคาบที่ 3</p>
+
+  <figure class="fig">
+    <svg viewBox="0 0 540 180" role="img" aria-label="kernel ของ Sobel"><rect x="20" y="40" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="37.0" y="61.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="54" y="40" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="71.0" y="61.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="88" y="40" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="105.0" y="61.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="20" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="37.0" y="95.0" fill="var(--ink)" style="font-size:12px">-2</text><rect x="54" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="71.0" y="95.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="88" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="105.0" y="95.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="20" y="108" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="37.0" y="129.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="54" y="108" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="71.0" y="129.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="88" y="108" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="105.0" y="129.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="170" y="40" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="187.0" y="61.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="204" y="40" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="221.0" y="61.0" fill="var(--ink)" style="font-size:12px">-2</text><rect x="238" y="40" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="255.0" y="61.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="170" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="187.0" y="95.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="204" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="221.0" y="95.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="238" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="255.0" y="95.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="170" y="108" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="187.0" y="129.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="204" y="108" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="221.0" y="129.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="238" y="108" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="255.0" y="129.0" fill="var(--ink)" style="font-size:12px">1</text><text class="lbl" x="71" y="28" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">Sobel Gx</text><text class="lbl" x="221" y="28" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">Sobel Gy</text><text class="lbl" x="71" y="165" text-anchor="middle" style="font-size:11px">ขวาลบซ้าย: เจอขอบแนวตั้ง</text><text class="lbl" x="221" y="165" text-anchor="middle" style="font-size:11px">ล่างลบบน: เจอขอบแนวนอน</text><text class="lbl" x="420" y="28" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">Gx แยกเป็นสองแนวได้</text><rect x="330" y="40" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="347.0" y="61.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="330" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="347.0" y="95.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="330" y="108" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="347.0" y="129.0" fill="var(--ink)" style="font-size:12px">1</text><text class="lbl" x="378" y="96" text-anchor="middle" style="font-size:16px">×</text><rect x="395" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="412.0" y="95.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="429" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="446.0" y="95.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="463" y="74" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="480.0" y="95.0" fill="var(--ink)" style="font-size:12px">1</text><text class="lbl" x="420" y="135" text-anchor="middle" style="font-size:11px">เบลอแนวตั้ง [1, 2, 1] × อนุพันธ์แนวนอน [−1, 0, 1]</text><text class="lbl" x="420" y="152" text-anchor="middle" style="font-size:11px">จึงหาขอบไปพร้อมกับลด noise เล็กน้อย</text></svg>
+    <figcaption><b>kernel ของ Sobel</b> — Prewitt คล้ายกันแต่ใช้ [1, 1, 1] แทน [1, 2, 1] จึงไม่ได้ให้น้ำหนักแถวกลางมากกว่า</figcaption>
+  </figure>
+
+  <figure class="fig">
+    <svg viewBox="0 0 520 290" role="img" aria-label="ลูกศร gradient บนภาพ P"><rect x="40" y="30" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="30" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="30" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="30" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="30" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="30" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="70" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="70" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="70" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="70" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="70" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="70" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="110" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="110" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="110" width="40" height="40" fill="rgb(200,200,200)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="110" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="110" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="110" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="150" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="150" width="40" height="40" fill="rgb(130,130,130)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="150" width="40" height="40" fill="rgb(210,210,210)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="150" width="40" height="40" fill="rgb(250,250,250)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="150" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="150" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="190" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="190" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="190" width="40" height="40" fill="rgb(140,140,140)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="190" width="40" height="40" fill="rgb(150,150,150)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="190" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="230" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="230" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="230" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="230" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="230" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="230" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="lbl" x="60.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="100.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="140.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="180.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="220.0" y="24" text-anchor="middle">4</text>
+<text class="lbl" x="260.0" y="24" text-anchor="middle">5</text>
+<text class="lbl" x="32" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="32" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="32" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="32" y="173.0" text-anchor="end">3</text>
+<text class="lbl" x="32" y="213.0" text-anchor="end">4</text>
+<text class="lbl" x="32" y="253.0" text-anchor="end">5</text><defs><marker id="ah-c4-g" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8Z" fill="var(--wrong)"/></marker></defs><line x1="89.7" y1="79.7" x2="110.3" y2="100.3" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="133.3" y1="74.7" x2="146.7" y2="105.3" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="184.7" y1="74.4" x2="175.3" y2="105.6" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="230.3" y1="79.7" x2="209.7" y2="100.3" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="84.4" y1="123.6" x2="115.6" y2="136.4" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="129.4" y1="119.4" x2="150.6" y2="140.6" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="187.1" y1="117.5" x2="172.9" y2="142.5" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="235.9" y1="121.9" x2="204.1" y2="138.1" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="84.0" y1="174.6" x2="116.0" y2="165.4" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="127.5" y1="177.1" x2="152.5" y2="162.9" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="188.6" y1="178.6" x2="171.4" y2="161.4" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="237.9" y1="176.3" x2="202.1" y2="163.7" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="89.2" y1="219.0" x2="110.8" y2="201.0" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="131.8" y1="225.1" x2="148.2" y2="194.9" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="185.3" y1="226.4" x2="174.7" y2="193.6" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><line x1="233.7" y1="219.9" x2="206.3" y2="200.1" stroke="var(--wrong)" stroke-width="2.2" marker-end="url(#ah-c4-g)"/><text class="lbl" x="306" y="50" style="font-size:12px">ลูกศรคือทิศของ gradient</text><text class="lbl" x="306" y="72" style="font-size:12px">ชี้ไปทางที่สว่างขึ้นเร็วที่สุด</text><text class="lbl" x="306" y="94" style="font-size:12px">และตั้งฉากกับขอบ</text><text class="lbl" x="306" y="116" style="font-size:12px">ลูกศรยาวแปลว่าขอบชัด</text><text class="lbl" x="306" y="150" style="font-size:12px" fill="var(--accent-hot)">P[1, 1]: Gx = 350, Gy = 350</text><text class="lbl" x="306" y="172" style="font-size:12px" fill="var(--accent-hot)">ขนาด ≈ 495 ทิศ 45°</text><text class="lbl" x="306" y="194" style="font-size:12px" fill="var(--accent-hot)">P[2, 1]: Gx = 580, Gy = 240</text><text class="lbl" x="306" y="216" style="font-size:12px" fill="var(--accent-hot)">ขนาด ≈ 628 ทิศ 22.5°</text></svg>
+    <figcaption><b>gradient ของภาพ P จาก OpenCV</b> — ลูกศรรอบวัตถุสว่างชี้เข้าหาจุดกลางที่สว่างที่สุด ลูกศรยาวที่สุดอยู่ตรงขอบที่ความสว่างเปลี่ยนมาก</figcaption>
+  </figure>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    คำนวณ Sobel บนภาพ uint8 โดยตรง ค่า gradient ที่ติดลบจะถูกตัดเป็น 0 ขอบครึ่งหนึ่ง (ด้านที่มืดลง) จึงหายไป ต้องคำนวณเป็น float ก่อนเสมอ
+  </div>
+
+  <h2>4.2 ตัวหาขอบแบบต่าง ๆ และความไวต่อ noise</h2>
+
+  <table>
+    <tr><th>ตัวหาขอบ</th><th>ใช้อะไร</th><th>จุดเด่น</th></tr>
+    <tr><td>Sobel</td><td>อนุพันธ์อันดับ 1 สองทิศ</td><td>ได้ทั้งขนาดและทิศ ทนต่อ noise ดีกว่าผลต่างธรรมดาเพราะมีการเบลอในตัว</td></tr>
+    <tr><td>Prewitt</td><td>อนุพันธ์อันดับ 1 สองทิศ</td><td>คล้าย Sobel แต่เบลอน้อยกว่าเล็กน้อย</td></tr>
+    <tr><td>Laplacian</td><td>อนุพันธ์อันดับ 2</td><td>ใช้ kernel เดียวและไม่สนทิศ แต่ไวต่อ noise มากที่สุด</td></tr>
+    <tr><td>Canny</td><td>Sobel ร่วมกับขั้นตอนทำให้ขอบบางและต่อเนื่อง</td><td>ได้เส้นขอบบาง 1 pixel และมีขอบหลอกน้อย</td></tr>
+  </table>
+
+  <div class="viz" data-viz="edgelab" data-photos="camera,chelsea,coffee" data-op="mag">
+    <h4>เลือกตัวหาขอบ เติม noise และเบลอก่อน</h4>
+    <p>เลือกตัวหาขอบแล้วลองเติม noise จะเห็นว่าตัวหาขอบมองจุด noise เป็นขอบไปทั่วภาพ จากนั้นเพิ่ม "เบลอก่อน" เพื่อให้เหลือเฉพาะขอบจริง ถ้าเลือก Laplacian จะเห็นค่าความแปรปรวนที่ใช้ตรวจภาพเบลอด้วย</p>
+  </div>
+
+  <p>ผลจากแล็บกับภาพผลไม้จริง (นับจำนวน pixel ที่ Canny บอกว่าเป็นขอบ)</p>
+  <table>
+    <tr><th>ภาพที่ป้อนเข้า</th><th>จำนวน pixel ที่เป็นขอบ</th></tr>
+    <tr><td>ภาพปกติ</td><td>25,518</td></tr>
+    <tr><td>เติม Gaussian noise σ = 20 โดยไม่เบลอ</td><td><b>88,299</b> (เพิ่มขึ้นเกือบ 3.5 เท่า ส่วนใหญ่คือขอบหลอกจาก noise)</td></tr>
+    <tr><td>เติม noise แล้วเบลอด้วย σ = 2 ก่อน</td><td><b>1,466</b> (noise หายไป แต่ขอบจริงหลายส่วนก็หายไปด้วย เพราะเบลอแรงเกินไป)</td></tr>
+  </table>
+
+  <div class="quiz check">
+    <div class="q" data-n="C1">ภาพถ่ายในที่แสงน้อยมี noise มาก ใช้ตัวหาขอบแล้วได้จุดเต็มภาพ ควรแก้อย่างไร?</div>
+    <button class="choice">เพิ่มความคมก่อนหาขอบ</button>
+    <button class="choice" data-correct>เบลอด้วย Gaussian เล็กน้อยก่อนหาขอบ</button>
+    <button class="choice">เปลี่ยนไปใช้ Laplacian</button>
+    <div class="explain">การเบลอช่วยลด noise ก่อนหาอนุพันธ์ ส่วนการเพิ่มความคมจะขยาย noise ให้แย่ลง และ Laplacian เป็นอนุพันธ์อันดับ 2 ซึ่งไวต่อ noise มากกว่า Sobel อีก</div>
+  </div>
+
+  <h2>4.3 Canny ทีละขั้น</h2>
+
+  <table>
+    <tr><th>ขั้น</th><th>ทำอะไร</th><th>เพื่ออะไร</th></tr>
+    <tr><td>1. เบลอ</td><td>ใช้ Gaussian ลด noise</td><td>ไม่ให้ noise กลายเป็นขอบ</td></tr>
+    <tr><td>2. gradient</td><td>ใช้ Sobel หาขนาดและทิศ</td><td>หาว่าตรงไหนเปลี่ยนแปลงมาก</td></tr>
+    <tr><td>3. non-maximum suppression</td><td>เก็บเฉพาะจุดที่มากที่สุดตามทิศของ gradient</td><td>ทำให้ขอบบางเหลือ 1 pixel</td></tr>
+    <tr><td>4. hysteresis</td><td>ใช้ threshold สองค่า ขอบที่สูงกว่า high เก็บไว้เลย ขอบที่อยู่ระหว่าง low กับ high เก็บเฉพาะที่ต่อกับขอบแข็ง</td><td>ได้เส้นขอบที่ต่อเนื่อง และตัดจุดหลอกที่อยู่โดดเดี่ยว</td></tr>
+  </table>
+
+  <figure class="fig">
+    <svg viewBox="0 0 540 165" role="img" aria-label="non-maximum suppression"><text class="lbl" x="270" y="24" text-anchor="middle" style="font-size:12px">ขนาดของ gradient 3 จุดเรียงตามทิศของ gradient</text><rect x="150" y="50" width="48" height="48" fill="var(--paper)" stroke="var(--rule-3)" stroke-width="1"/><text class="num" x="174.0" y="79.0" fill="var(--ink)" style="font-size:14px">80</text><text class="lbl" x="174.0" y="118" text-anchor="middle" style="font-size:11px" fill="var(--wrong)">ตัดเป็น 0</text><rect x="204" y="50" width="48" height="48" fill="var(--good-bg)" stroke="var(--good)" stroke-width="2"/><text class="num" x="228.0" y="79.0" fill="var(--ink)" style="font-size:14px">120</text><text class="lbl" x="228.0" y="118" text-anchor="middle" style="font-size:11px" fill="var(--good)">เก็บไว้</text><rect x="258" y="50" width="48" height="48" fill="var(--paper)" stroke="var(--rule-3)" stroke-width="1"/><text class="num" x="282.0" y="79.0" fill="var(--ink)" style="font-size:14px">95</text><text class="lbl" x="282.0" y="118" text-anchor="middle" style="font-size:11px" fill="var(--wrong)">ตัดเป็น 0</text><text class="lbl" x="270" y="150" text-anchor="middle" style="font-size:12px">เก็บเฉพาะจุดที่มากกว่าเพื่อนทั้งสองข้าง ขอบที่หนาจึงเหลือบางเพียง 1 pixel</text></svg>
+    <figcaption><b>non-maximum suppression</b> — เทียบแต่ละจุดกับเพื่อนสองข้างตามทิศของ gradient ถ้าไม่ใช่ค่าที่มากที่สุดก็ตัดทิ้ง</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="cannysteps" data-photos="camera">
+    <h4>ดูทีละขั้น: Canny บนภาพจริง</h4>
+    <p>กด ▶ เพื่อดูผลของแต่ละขั้น ภาพเล็กด้านขวาคือภาพขยายของกรอบแดง (แตะที่ภาพเพื่อย้ายจุดซูม) ในขั้นที่ 4 สีขาวคือขอบแข็งและสีชมพูคือขอบอ่อน ผลขั้นสุดท้ายตรงกับ <code>cv2.Canny</code> ทุก pixel</p>
+  </div>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    ตั้ง threshold low กับ high ใกล้กันมาก หรือสลับกัน Canny จะได้ขอบขาดเป็นช่วง ๆ คำแนะนำทั่วไปคือให้ high สูงกว่า low ประมาณ 2 ถึง 3 เท่า และ <code>cv2.Canny</code> ไม่ได้เบลอให้ เราต้องเบลอเองก่อน
+  </div>
+
+  <div class="quiz check">
+    <div class="q" data-n="C2">ขั้นตอนใดของ Canny ที่ทำให้เส้นขอบบางเหลือเพียง 1 pixel?</div>
+    <button class="choice">การเบลอด้วย Gaussian</button>
+    <button class="choice" data-correct>non-maximum suppression</button>
+    <button class="choice">hysteresis</button>
+    <div class="explain">non-maximum suppression เก็บเฉพาะจุดที่มากที่สุดตามทิศของ gradient ขอบที่หนาจึงเหลือบาง การเบลอทำให้ขอบหนาขึ้นด้วยซ้ำ ส่วน hysteresis มีหน้าที่เลือกว่าจะเก็บขอบอ่อนส่วนไหนไว้ ไม่ได้ทำให้ขอบบาง</div>
+  </div>
+
+  <h2>4.4 Thresholding: global, Otsu และ adaptive</h2>
+
+  <p>ภาพหลัง threshold เป็น<b>ภาพขาวดำ (binary image)</b> ที่มีเพียงสองค่า คือ 0 กับ 255 (หรือ 0 กับ 1) ซึ่งเป็นจุดเริ่มต้นของการนับวัตถุในคาบที่ 5</p>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 520 280" role="img" aria-label="ภาพ P หลัง threshold ที่ค่าต่าง ๆ"><g class="fig-step s0"><rect x="40" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="70" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="70" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="190" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="190" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="190" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="lbl" x="60.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="100.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="140.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="180.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="220.0" y="24" text-anchor="middle">4</text>
+<text class="lbl" x="260.0" y="24" text-anchor="middle">5</text>
+<text class="lbl" x="32" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="32" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="32" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="32" y="173.0" text-anchor="end">3</text>
+<text class="lbl" x="32" y="213.0" text-anchor="end">4</text>
+<text class="lbl" x="32" y="253.0" text-anchor="end">5</text><text class="lbl" x="306" y="54" style="font-size:12px" fill="var(--accent-hot)">T = 60</text><text class="lbl" x="306" y="76" style="font-size:12px">ค่ามากกว่า 60 เป็นขาว (255)</text><text class="lbl" x="306" y="98" style="font-size:12px">นอกนั้นเป็นดำ (0)</text><text class="lbl" x="306" y="120" style="font-size:12px">ได้สีขาว 13 จาก 36 pixel</text></g><g class="fig-step s1"><rect x="40" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="70" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="70" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="190" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="190" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="lbl" x="60.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="100.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="140.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="180.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="220.0" y="24" text-anchor="middle">4</text>
+<text class="lbl" x="260.0" y="24" text-anchor="middle">5</text>
+<text class="lbl" x="32" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="32" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="32" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="32" y="173.0" text-anchor="end">3</text>
+<text class="lbl" x="32" y="213.0" text-anchor="end">4</text>
+<text class="lbl" x="32" y="253.0" text-anchor="end">5</text><text class="lbl" x="306" y="54" style="font-size:12px" fill="var(--accent-hot)">T = 100</text><text class="lbl" x="306" y="76" style="font-size:12px">ค่ามากกว่า 100 เป็นขาว (255)</text><text class="lbl" x="306" y="98" style="font-size:12px">นอกนั้นเป็นดำ (0)</text><text class="lbl" x="306" y="120" style="font-size:12px">ได้สีขาว 12 จาก 36 pixel</text></g><g class="fig-step s2"><rect x="40" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="70" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="110" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="110" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="150" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="190" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="40" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="80" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="120" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="160" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="200" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<rect x="240" y="230" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="lbl" x="60.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="100.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="140.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="180.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="220.0" y="24" text-anchor="middle">4</text>
+<text class="lbl" x="260.0" y="24" text-anchor="middle">5</text>
+<text class="lbl" x="32" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="32" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="32" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="32" y="173.0" text-anchor="end">3</text>
+<text class="lbl" x="32" y="213.0" text-anchor="end">4</text>
+<text class="lbl" x="32" y="253.0" text-anchor="end">5</text><text class="lbl" x="306" y="54" style="font-size:12px" fill="var(--accent-hot)">T = 150</text><text class="lbl" x="306" y="76" style="font-size:12px">ค่ามากกว่า 150 เป็นขาว (255)</text><text class="lbl" x="306" y="98" style="font-size:12px">นอกนั้นเป็นดำ (0)</text><text class="lbl" x="306" y="120" style="font-size:12px">ได้สีขาว 4 จาก 36 pixel</text></g></svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="2" step="1" value="0" aria-label="เลื่อนเปลี่ยนค่า T">
+      <span class="fig-ctl-label"><span class="fig-step s0">T = 60</span><span class="fig-step s1">T = 100</span><span class="fig-step s2">T = 150</span></span>
+    </label>
+    <figcaption><b>ภาพ P หลัง threshold ที่ T ต่าง ๆ</b> — T ต่ำเกินไปทำให้พื้นหลังบางส่วนกลายเป็นวัตถุ T สูงเกินไปทำให้วัตถุเหลือแค่ส่วนที่สว่างที่สุด</figcaption>
+  </figure>
+
+  <table>
+    <tr><th>วิธี</th><th>ข้อดี</th><th>ข้อจำกัด</th></tr>
+    <tr><td>Global (T เดียว)</td><td>ง่ายและเร็ว</td><td>ต้องเลือก T เอง และใช้ไม่ได้เมื่อแสงไม่สม่ำเสมอ</td></tr>
+    <tr><td>Otsu</td><td>เลือก T ให้อัตโนมัติจาก histogram</td><td>ยังเป็น T เดียวทั้งภาพ และได้ผลดีเมื่อ histogram มีสองกอง (วัตถุกับพื้นหลัง)</td></tr>
+    <tr><td>Adaptive</td><td>ใช้ T ต่างกันในแต่ละบริเวณ รับมือกับแสงไม่สม่ำเสมอได้</td><td>ต้องเลือกขนาดบริเวณและค่า C และอาจได้จุดเล็ก ๆ ในบริเวณที่เรียบ</td></tr>
+  </table>
+
+  <div class="viz" data-viz="threshlab" data-photos="camera,coffee,chelsea" data-method="global">
+    <h4>เทียบ global, Otsu และ adaptive threshold</h4>
+    <p>ค่าเริ่มต้นจำลองแสงที่ซ้ายมืดขวาสว่าง ลองเลื่อน T ของ global แล้วจะเห็นว่าไม่มีค่าไหนดีพอทั้งภาพ จากนั้นเปลี่ยนเป็น Otsu (เส้นสีเขียวบน histogram คือความแปรปรวนระหว่างกลุ่ม) และ adaptive แล้วลองเอาเครื่องหมายแสงไม่สม่ำเสมอออก</p>
+  </div>
+
+  <div class="quiz check">
+    <div class="q" data-n="C3">ถ่ายภาพเอกสารใต้โคมไฟ ทำให้มุมหนึ่งสว่างอีกมุมมืด ควรใช้ threshold แบบไหน?</div>
+    <button class="choice">global threshold ที่ T = 128</button>
+    <button class="choice">Otsu</button>
+    <button class="choice" data-correct>adaptive threshold</button>
+    <div class="explain">เมื่อแสงไม่สม่ำเสมอ ตัวหนังสือในมุมมืดอาจมืดกว่าพื้นกระดาษในมุมสว่างไม่มาก จึงต้องเทียบกับบริเวณรอบตัวแบบ adaptive ส่วน global และ Otsu ใช้ T เดียวทั้งภาพ ซึ่งจะทำให้มุมหนึ่งดำหรือขาวทั้งหมด</div>
+  </div>
+
+  <h2>4.5 ตรวจภาพเบลอด้วยความแปรปรวนของ Laplacian</h2>
+
+  <p>ภาพที่คมมีขอบมาก ค่า Laplacian จึงกระจายกว้างและมีความแปรปรวนสูง ภาพที่เบลอมีขอบน้อย ค่า Laplacian ใกล้ 0 เกือบทั้งภาพ ความแปรปรวนจึงต่ำ เราใช้ตัวเลขนี้คัดภาพที่เบลอออกจาก dataset ได้ (คาบที่ 6)</p>
+  <table>
+    <tr><th>ภาพผลไม้</th><th>ไม่เบลอ</th><th>เบลอ σ = 1</th><th>เบลอ σ = 2</th><th>เบลอ σ = 4</th></tr>
+    <tr><td>ความแปรปรวนของ Laplacian</td><td>196.3</td><td>27.7</td><td>4.1</td><td>1.8</td></tr>
+  </table>
+  <div class="note">
+    <b>เกณฑ์ขึ้นกับภาพ</b><br>
+    ไม่มีตัวเลขที่ใช้ได้กับทุกภาพ ภาพที่เป็นพื้นเรียบโดยธรรมชาติ (เช่น ท้องฟ้า) ก็มีค่าต่ำแม้จะคม จึงควรเทียบภาพที่ถ่ายวัตถุเดียวกัน แล้วดูภาพที่มีค่าต่ำผิดปกติ
+  </div>
+
+  <h2>4.6 การใช้งานจริงในอุตสาหกรรม</h2>
+  <table>
+    <tr><th>งาน</th><th>ใช้เรื่องในคาบนี้อย่างไร</th></tr>
+    <tr><td>ตรวจรอยร้าวหรือขอบของชิ้นงาน</td><td>ใช้ Canny หาเส้นขอบ แล้ววัดความยาวหรือตำแหน่งเทียบกับแบบ</td></tr>
+    <tr><td>สแกนเอกสารและงาน OCR</td><td>ใช้ adaptive threshold แปลงภาพที่แสงไม่สม่ำเสมอให้เป็นตัวหนังสือดำบนพื้นขาว</td></tr>
+    <tr><td>โฟกัสอัตโนมัติของกล้อง</td><td>กล้องบางระบบใช้หลักการเดียวกับความแปรปรวนของ Laplacian คือปรับเลนส์จนภาพมีขอบชัดที่สุด (contrast-detection autofocus)</td></tr>
+  </table>
+
+  <h2>คำนวณด้วยมือ (20 นาที)</h2>
+  <p class="lead">ใช้ภาพ P และภาพ D แล้วตรวจคำตอบใน Colab ที่ส่วนที่ 9</p>
+
+  <div class="dl">
+    <a class="dl-btn file" href="files/ws4.pdf" download><b>ใบงานคำนวณด้วยมือ (PDF)</b><span>พิมพ์ไปทำในห้อง ใช้เวลาประมาณ 30 นาที</span></a>
+  </div>
+
+  <div class="lab">
+    <h4>ตัวอย่าง (ผู้สอนทำให้ดู) — Sobel ที่ P[1, 1]</h4>
+    <p>หา G<sub>x</sub>, G<sub>y</sub> ขนาด และทิศของ gradient ที่ P[1, 1]</p>
+    <p><b>ขั้นที่ 1</b> ตัดกรอบ 3 × 3 รอบ P[1, 1] ได้ [[30, 30, 40], [30, 60, 120], [40, 120, 200]]<br>
+    <b>ขั้นที่ 2</b> G<sub>x</sub> คือคอลัมน์ขวาลบคอลัมน์ซ้าย โดยแถวกลางมีน้ำหนัก 2 ได้ (40 + 2 × 120 + 200) − (30 + 2 × 30 + 40) = 480 − 130 = <b>350</b><br>
+    <b>ขั้นที่ 3</b> G<sub>y</sub> คือแถวล่างลบแถวบน โดยคอลัมน์กลางมีน้ำหนัก 2 ได้ (40 + 2 × 120 + 200) − (30 + 2 × 30 + 40) = <b>350</b><br>
+    <b>ขั้นที่ 4</b> ขนาด = √(350² + 350²) ≈ <b>495</b> และทิศ = atan2(350, 350) = <b>45°</b> ซึ่งชี้ลงขวาเข้าหาบริเวณที่สว่าง ถ้าประมาณขนาดด้วย |G<sub>x</sub>| + |G<sub>y</sub>| จะได้ 700</p>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 1 (ง่าย) — Global threshold ของภาพ D</h4>
+    <p>ใช้ T = 60 กับภาพ D = [[40, 50, 50, 50], [50, 70, 70, 50], [70, 100, 100, 70], [70, 100, 125, 70]] (ค่ามากกว่า T เป็นขาว) เขียนภาพขาวดำแล้วนับจำนวน pixel สีขาว</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p>ได้ [[0, 0, 0, 0], [0, 255, 255, 0], [255, 255, 255, 255], [255, 255, 255, 255]] มี pixel สีขาว <b>10</b> จุด (ทุกค่าที่เป็น 70, 100 และ 125)</p>
+    </details>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 2 (กลาง) — Sobel ที่ P[2, 1]</h4>
+    <p>หา G<sub>x</sub>, G<sub>y</sub> ขนาด และทิศของ gradient ที่ P[2, 1]</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p>กรอบคือ [[30, 60, 120], [40, 120, 200], [40, 130, 210]]<br>
+      G<sub>x</sub> = (120 + 2 × 200 + 210) − (30 + 2 × 40 + 40) = 730 − 150 = <b>580</b><br>
+      G<sub>y</sub> = (40 + 2 × 130 + 210) − (30 + 2 × 60 + 120) = 510 − 270 = <b>240</b><br>
+      ขนาด = √(580² + 240²) ≈ <b>628</b> และทิศ = atan2(240, 580) ≈ <b>22.5°</b> ซึ่งชี้ไปทางขวาเกือบตรง เพราะทางขวาของจุดนี้สว่างกว่ามาก</p>
+    </details>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 3 (ยาก) — เลือก T ด้วย isodata</h4>
+    <p>เริ่มจาก T = ค่าเฉลี่ยของภาพ D แบ่ง pixel เป็นกลุ่มที่ไม่เกิน T และกลุ่มที่มากกว่า T หาค่าเฉลี่ยของแต่ละกลุ่ม แล้วให้ T ใหม่เป็นค่ากลางของสองค่าเฉลี่ย ทำซ้ำจน T ไม่เปลี่ยน</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p><b>รอบที่ 1</b> T = <span class="frac"><span>1135</span><span>16</span></span> ≈ 70.94 กลุ่มมืดคือ 40, 50 (5 จุด) และ 70 (6 จุด) ค่าเฉลี่ย <span class="frac"><span>710</span><span>12</span></span> ≈ 59.17 กลุ่มสว่างคือ 100 (3 จุด) และ 125 ค่าเฉลี่ย <span class="frac"><span>425</span><span>4</span></span> = 106.25 จึงได้ T ใหม่ = <span class="frac"><span>59.17 + 106.25</span><span>2</span></span> ≈ 82.71<br>
+      <b>รอบที่ 2</b> T = 82.71 แบ่งกลุ่มได้เหมือนเดิม T จึงไม่เปลี่ยน จบที่ <b>T ≈ 83</b><br>
+      มี pixel ที่มากกว่า T จำนวน <b>4</b> จุด (100 สามจุดและ 125) Otsu ของ OpenCV ให้ T = 70 ต่างจาก isodata แต่แยกได้ 4 จุดเหมือนกัน เพราะไม่มี pixel ที่มีค่าระหว่าง 71 ถึง 99</p>
+    </details>
+  </div>
+
+  <h2>แล็บ Colab (50 นาที)</h2>
+
+  <p>ดาวน์โหลด notebook แล้วเปิดใน Colab ด้วยเมนู <b>File → Upload notebook</b> ไม่ต้องติดตั้งอะไรเพิ่ม โค้ดจะดาวน์โหลดภาพผลไม้และภาพ sudoku (แสงไม่สม่ำเสมอ) จากคลังของ OpenCV ให้เอง</p>
+
+  <div class="dl">
+    <a class="dl-btn file" href="files/lab4.ipynb" download><b>lab4.ipynb</b><span>notebook ที่มีช่อง TODO ให้เติม</span></a>
+    <a class="dl-btn" href="https://colab.research.google.com/" target="_blank" rel="noopener"><b>Google Colab</b><span>colab.research.google.com</span></a>
+  </div>
+
+  <table>
+    <tr><th>ส่วน</th><th>ทำอะไร</th><th>เติมเอง</th></tr>
+    <tr><td>0–1</td><td>โหลดภาพผลไม้และภาพ sudoku และภาพ P, D</td><td></td></tr>
+    <tr><td>2</td><td>คำนวณขนาดและทิศของ gradient บนภาพ P</td><td>TODO</td></tr>
+    <tr><td>3–4</td><td><b>เปรียบเทียบตัวหาขอบ</b> และทดลองผลของ noise กับการเบลอก่อน</td><td>TODO</td></tr>
+    <tr><td>5</td><td><b>แถบเลื่อนปรับ threshold ของ Canny</b></td><td></td></tr>
+    <tr><td>6–7</td><td><b>เทียบ global, Otsu และ adaptive</b> บนภาพที่แสงไม่สม่ำเสมอ และเขียน isodata เอง</td><td>TODO</td></tr>
+    <tr><td>8</td><td><b>ฟังก์ชันตรวจภาพเบลอ</b> ด้วยความแปรปรวนของ Laplacian</td><td>TODO</td></tr>
+    <tr><td>9</td><td>ตรวจคำตอบจากกระดาษด้วย assert</td><td>TODO</td></tr>
+  </table>
+
+  <div class="note">
+    <b>ถ้าติดตรงไหน</b><br>
+    ถ้าภาพหลังใช้ Sobel มีขอบเพียงด้านเดียว แปลว่าคำนวณบน uint8 ค่าติดลบจึงหาย ให้ใช้ <code>cv2.CV_32F</code> ถ้า Canny ได้ขอบน้อยหรือไม่ต่อกัน ให้ลด threshold high ลง
+  </div>
+
+  <h2>Exit ticket (5 นาที)</h2>
+  <p class="lead">ตอบลงกระดาษก่อนออกจากห้อง</p>
+
+  <div class="lab">
+    <h4>ข้อ 1</h4>
+    <p>ทำไมต้องเบลอภาพก่อนหาขอบ และถ้าเบลอมากเกินไปจะเกิดอะไรขึ้น?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>เพราะการหาอนุพันธ์ขยาย noise ทำให้ได้ขอบหลอก การเบลอช่วยลด noise แต่ถ้าเบลอมากไป<b>ขอบจริงจะหายและตำแหน่งขอบคลาดเคลื่อน</b></p></details>
+  </div>
+  <div class="lab">
+    <h4>ข้อ 2</h4>
+    <p>G<sub>x</sub> = 30 และ G<sub>y</sub> = 40 ขนาดของ gradient คือเท่าไร?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>√(30² + 40²) = √2500 = <b>50</b></p></details>
+  </div>
+  <div class="lab">
+    <h4>ข้อ 3</h4>
+    <p>Otsu ต่างจาก adaptive threshold อย่างไร (ตอบในหนึ่งประโยค)</p>
+    <details><summary>▸ ดูเฉลย</summary><p>Otsu เลือก<b>ค่า T เดียวสำหรับทั้งภาพ</b>ให้อัตโนมัติ ส่วน adaptive ใช้ <b>T ต่างกันในแต่ละบริเวณ</b></p></details>
+  </div>
+
+  <h2>แหล่งเรียนรู้เพิ่มเติม</h2>
+  <div class="dl">
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_imgproc/py_gradients/py_gradients.markdown" target="_blank" rel="noopener"><b>OpenCV: Image Gradients</b><span>Sobel และ Laplacian</span></a>
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_imgproc/py_canny/py_canny.markdown" target="_blank" rel="noopener"><b>OpenCV: Canny Edge Detection</b><span>ขั้นตอนและการตั้ง threshold</span></a>
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_imgproc/py_thresholding/py_thresholding.markdown" target="_blank" rel="noopener"><b>OpenCV: Image Thresholding</b><span>global, adaptive และ Otsu</span></a>
+  </div>
+
+  <h2>แบบทดสอบ: เลือกตอบ</h2>
+  <p class="lead">เลือกได้ข้อละครั้งเดียว คิดให้ดีก่อนกด</p>
+
+  <div class="quiz">
+    <div class="q" data-n="Q1">ขอบในภาพคืออะไร?</div>
+    <button class="choice">บริเวณที่มืดที่สุดของภาพ</button>
+    <button class="choice" data-correct>บริเวณที่ความสว่างเปลี่ยนแปลงอย่างฉับพลัน</button>
+    <button class="choice">ขอบของกรอบภาพทั้งสี่ด้าน</button>
+    <button class="choice">บริเวณที่มีสีแดง</button>
+    <div class="explain">ขอบคือที่ที่ความสว่างเปลี่ยนเร็ว เช่น จากพื้นหลังมืดเป็นวัตถุสว่าง บริเวณที่มืดที่สุดอาจเป็นพื้นเรียบที่ไม่มีขอบเลย ขอบของกรอบภาพไม่ใช่ขอบของวัตถุ และขอบไม่ได้ขึ้นกับสีใดสีหนึ่ง</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q2">Sobel G<sub>x</sub> มีค่ามากที่ตำแหน่งใด?</div>
+    <button class="choice" data-correct>ขอบแนวตั้ง เช่น ด้านซ้ายหรือขวาของวัตถุ</button>
+    <button class="choice">ขอบแนวนอน เช่น ด้านบนหรือล่างของวัตถุ</button>
+    <button class="choice">บริเวณที่เรียบ</button>
+    <button class="choice">ทุกตำแหน่งเท่ากัน</button>
+    <div class="explain">G<sub>x</sub> วัดการเปลี่ยนแปลงในแนวนอน (ขวาลบซ้าย) ซึ่งเกิดเมื่อข้ามขอบแนวตั้ง ขอบแนวนอนตอบสนองต่อ G<sub>y</sub> บริเวณที่เรียบได้ค่าใกล้ 0 และค่าจะต่างกันตามขอบในภาพ</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q3">ทำไม Laplacian จึงไวต่อ noise มากกว่า Sobel?</div>
+    <button class="choice">เพราะใช้ kernel ที่ใหญ่กว่า</button>
+    <button class="choice" data-correct>เพราะเป็นอนุพันธ์อันดับ 2 ซึ่งขยายการเปลี่ยนแปลงเล็ก ๆ ที่เร็วมากยิ่งขึ้น และไม่มีการเบลอในตัว</button>
+    <button class="choice">เพราะใช้ได้กับภาพสีเท่านั้น</button>
+    <button class="choice">เพราะให้ผลเป็นค่าบวกเสมอ</button>
+    <div class="explain">การหาอนุพันธ์แต่ละครั้งขยาย noise อนุพันธ์อันดับ 2 จึงขยายมากกว่า และ Sobel มีการเบลอ [1, 2, 1] อยู่ในตัว Laplacian 3 × 3 มีขนาดเท่า Sobel ใช้กับภาพเทาได้ และให้ผลได้ทั้งบวกและลบ</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q4">G<sub>x</sub> = 60 และ G<sub>y</sub> = 80 ขนาดของ gradient คือเท่าไร?</div>
+    <button class="choice">140</button>
+    <button class="choice" data-correct>100</button>
+    <button class="choice">20</button>
+    <button class="choice">70</button>
+    <div class="explain">√(60² + 80²) = √10000 = 100 คำตอบ 140 คือ |G<sub>x</sub>| + |G<sub>y</sub>| ซึ่งเป็นเพียงค่าประมาณ คำตอบ 20 คือผลต่าง และ 70 คือค่าเฉลี่ย</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q5">hysteresis ใน Canny ทำหน้าที่อะไร?</div>
+    <button class="choice">เบลอภาพก่อนหาขอบ</button>
+    <button class="choice">หาทิศของ gradient</button>
+    <button class="choice" data-correct>เก็บขอบอ่อนเฉพาะส่วนที่ต่อกับขอบแข็ง</button>
+    <button class="choice">เปลี่ยนภาพเป็นภาพสี</button>
+    <div class="explain">hysteresis ใช้ threshold สองค่า ขอบอ่อนที่อยู่ระหว่าง low กับ high จะถูกเก็บไว้เฉพาะเมื่อต่อกับขอบแข็ง จึงได้เส้นต่อเนื่องและตัดจุดหลอก การเบลอเป็นขั้นที่ 1 การหาทิศเป็นขั้นที่ 2 และ Canny ไม่ได้ให้ผลเป็นภาพสี</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q6">ถ้าเพิ่ม T ของ global threshold จาก 60 เป็น 150 จำนวน pixel สีขาวจะเปลี่ยนอย่างไร?</div>
+    <button class="choice">เพิ่มขึ้น</button>
+    <button class="choice" data-correct>ลดลงหรือเท่าเดิม</button>
+    <button class="choice">เพิ่มขึ้นเป็นสองเท่าเสมอ</button>
+    <button class="choice">ไม่สามารถบอกได้</button>
+    <div class="explain">pixel จะเป็นสีขาวเมื่อมีค่ามากกว่า T เมื่อ T สูงขึ้น pixel ที่ผ่านเกณฑ์จึงมีแต่จะน้อยลง (หรือเท่าเดิมถ้าไม่มีค่าอยู่ในช่วงนั้น) เช่น ภาพ P มีสีขาว 13 จุดที่ T = 60 และเหลือ 4 จุดที่ T = 150</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q7">Otsu เลือก T อย่างไร?</div>
+    <button class="choice">ใช้ 128 เสมอ</button>
+    <button class="choice">ใช้ค่าเฉลี่ยของภาพ</button>
+    <button class="choice" data-correct>เลือก T ที่ทำให้สองกลุ่มแยกจากกันได้มากที่สุด</button>
+    <button class="choice">ใช้ค่า T ต่างกันในแต่ละบริเวณ</button>
+    <div class="explain">Otsu ลองทุก T แล้วเลือกค่าที่ความแปรปรวนระหว่างสองกลุ่มสูงที่สุด การใช้ 128 เป็นค่าคงที่ ค่าเฉลี่ยของภาพคือจุดเริ่มต้นของ isodata ไม่ใช่ Otsu และการใช้ T ต่างกันในแต่ละบริเวณคือ adaptive threshold</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q8">ภาพหนึ่งมีความแปรปรวนของ Laplacian ต่ำกว่าภาพอื่นของวัตถุเดียวกันมาก แปลว่าอะไร?</div>
+    <button class="choice">ภาพนั้นสว่างเกินไป</button>
+    <button class="choice" data-correct>ภาพนั้นน่าจะเบลอ</button>
+    <button class="choice">ภาพนั้นมี noise มาก</button>
+    <button class="choice">ภาพนั้นเป็นภาพสี</button>
+    <div class="explain">ภาพเบลอมีขอบน้อย ค่า Laplacian จึงใกล้ 0 และกระจายตัวน้อย ความสว่างวัดได้จากค่าเฉลี่ย ภาพที่มี noise มากจะมีความแปรปรวนของ Laplacian <b>สูง</b> ไม่ใช่ต่ำ และค่านี้คำนวณจากภาพเทา ไม่ได้บอกว่าเป็นภาพสีหรือไม่</div>
+  </div>
+
+</main>
+
+<script src="site.js?v=2026121701"></script>
+<script src="img/photos.js?v=2026121604"></script>
+<script src="viz.js?v=2026121701"></script>
+</body>
+</html>

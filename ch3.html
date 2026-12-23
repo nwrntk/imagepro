@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คาบที่ 3: Convolution และการกรองภาพ — Image Lab</title>
+<link rel="icon" type="image/png" href="favicon.png?v=1">
+<link rel="stylesheet" href="style.css?v=2026121701">
+</head>
+<body>
+
+<main>
+  <div class="eyebrow">Chapter 03 — คาบที่ 3</div>
+  <h1>Convolution และการกรองภาพ — ให้เพื่อนบ้านช่วยตัดสิน</h1>
+  <p class="lead">เมื่อจบคาบนี้ เราจะเข้าใจว่า kernel เลื่อนไปบนภาพอย่างไร เลือกตัวกรองที่เหมาะกับสัญญาณรบกวนแต่ละแบบได้ และทำให้ภาพคมขึ้นได้</p>
+
+  <div class="note">
+    <b>สิ่งที่จะทำได้หลังจบคาบ</b><br>
+    1. อธิบายความต่างของ point operation กับ neighborhood operation และคำนวณ convolution ทีละตำแหน่งด้วยมือได้<br>
+    2. เลือกวิธีเติมขอบ (padding) และคำนวณขนาดของผลลัพธ์ได้<br>
+    3. แยก Gaussian noise กับ salt-and-pepper noise และเลือกระหว่าง mean, Gaussian และ median filter ได้อย่างมีเหตุผล<br>
+    4. ทำให้ภาพคมขึ้นด้วย Laplacian หรือ unsharp masking และเขียน filter เองให้ได้ผลตรงกับ <code>cv2.filter2D</code>
+  </div>
+
+  <h2>3.0 ทฤษฎี: convolution คือการรวมค่าของเพื่อนบ้านแบบถ่วงน้ำหนัก</h2>
+
+  <p>ในคาบที่ 2 ค่าใหม่ของ pixel ขึ้นกับค่าเดิมของตัวเองเพียงจุดเดียว คาบนี้ค่าใหม่จะขึ้นกับ<b>เพื่อนบ้าน</b>ด้วย โดยใช้ตารางตัวเลขเล็ก ๆ ที่เรียกว่า <b>kernel</b> (หรือ mask หรือ filter) เป็นน้ำหนักบอกว่าเพื่อนบ้านแต่ละตัวมีส่วนมากน้อยแค่ไหน</p>
+
+  <p>ถ้าภาพคือ a และ kernel คือ h ผลของ convolution c ที่ตำแหน่ง [m, n] เขียนได้ว่า</p>
+  <div class="note">
+    c[m, n] = Σ<sub>j</sub> Σ<sub>k</sub> a[j, k] × h[m − j, n − k]<br>
+    อ่านง่าย ๆ ว่า "วาง kernel ทับรอบตำแหน่ง [m, n] คูณตัวเลขที่ซ้อนกันทีละคู่ แล้วบวกรวมทั้งหมด" เครื่องหมาย m − j ทำให้ kernel ถูกหมุน 180° ก่อน (ดูหัวข้อ 3.2)
+  </div>
+
+  <h3>สมบัติที่ใช้บ่อย</h3>
+  <table>
+    <tr><th>สมบัติ</th><th>ความหมาย</th><th>ใช้ประโยชน์อย่างไร</th></tr>
+    <tr><td>สลับที่ได้ (commutative)</td><td>a ∗ h = h ∗ a</td><td>มองว่าภาพกรอง kernel หรือ kernel กรองภาพก็ได้ผลเท่ากัน</td></tr>
+    <tr><td>จัดกลุ่มได้ (associative)</td><td>(a ∗ h<sub>1</sub>) ∗ h<sub>2</sub> = a ∗ (h<sub>1</sub> ∗ h<sub>2</sub>)</td><td>เบลอสองรอบเท่ากับเบลอรอบเดียวด้วย kernel ที่ใหญ่ขึ้น</td></tr>
+    <tr><td>กระจายได้ (distributive)</td><td>a ∗ (h<sub>1</sub> + h<sub>2</sub>) = a ∗ h<sub>1</sub> + a ∗ h<sub>2</sub></td><td>เป็นที่มาของ unsharp masking ในหัวข้อ 3.6</td></tr>
+    <tr><td>แยกเป็นแถวและคอลัมน์ได้ (separable)</td><td>kernel 2 มิติบางแบบเท่ากับ kernel แถวคูณ kernel คอลัมน์</td><td>Gaussian ขนาด 5 × 5 ใช้การคูณ 25 ครั้งต่อ pixel แต่ถ้าแยกทำทีละแนวจะเหลือ 5 + 5 = 10 ครั้ง</td></tr>
+  </table>
+
+  <h3>ตัวกรองแบบเชิงเส้นและไม่เชิงเส้น</h3>
+  <p>ตัวกรองที่เป็นการคูณแล้วบวกแบบนี้เรียกว่า<b>ตัวกรองเชิงเส้น</b> (linear filter) เช่น mean และ Gaussian ส่วน <b>median filter</b> ไม่ได้คูณแล้วบวก แต่เรียงค่าในกรอบแล้วเลือกค่ากลาง จึงเป็น<b>ตัวกรองไม่เชิงเส้น</b> (non-linear) ข้อดีคือค่าที่ได้เป็นค่าที่มีอยู่จริงในภาพเสมอ ไม่เกิดค่าใหม่จากการหารหรือการปัดเศษ</p>
+
+  <h3>สัญญาณรบกวนมาจากไหน</h3>
+  <p>สัญญาณรบกวน (noise) เกิดได้สองช่วง ช่วงแรกคือตอนถ่ายภาพ เช่น แสงน้อย เซนเซอร์ร้อน หรืออุปกรณ์ไม่ดี มักได้ noise เล็ก ๆ กระจายทั่วภาพซึ่งใกล้เคียงกับ <b>Gaussian noise</b> ช่วงที่สองคือตอนส่งหรือบันทึกข้อมูล ถ้าบางบิตเสีย pixel นั้นอาจกลายเป็นขาวหรือดำสนิท เรียกว่า <b>salt-and-pepper</b> (หรือ impulse noise)</p>
+
+  <p class="viz-credit">เรียบเรียงจาก I.T. Young, J.J. Gerbrands และ L.J. van Vliet, <i>Fundamentals of Image Processing</i> (TU Delft) หัวข้อ 3.1–3.2 และ 9.3–9.4 และเอกสารประกอบการสอน <i>Digital Image Processing</i> (MRCET) Unit II และ III</p>
+
+  <div class="quiz check">
+    <div class="q" data-n="C0">ข้อใดเป็นตัวกรองที่<b>ไม่</b>ใช่การคูณแล้วบวก?</div>
+    <button class="choice">mean filter</button>
+    <button class="choice">Gaussian filter</button>
+    <button class="choice" data-correct>median filter</button>
+    <div class="explain">median เรียงค่าในกรอบแล้วเลือกค่ากลาง จึงไม่ใช่การคูณแล้วบวก และเป็นตัวกรองไม่เชิงเส้น ส่วน mean และ Gaussian คือการคูณค่าเพื่อนบ้านกับน้ำหนักใน kernel แล้วบวกรวม ซึ่งเป็นตัวกรองเชิงเส้น</div>
+  </div>
+
+  <h2>3.1 Neighborhood operation และ kernel</h2>
+
+  <p><b>Neighborhood operation</b> คือการแปลงที่ค่าใหม่ของ pixel ขึ้นกับตัวมันเองและเพื่อนบ้านรอบ ๆ ต่างจาก point operation ในคาบที่ 2 ที่ดูเพียงจุดเดียว</p>
+  <p><b>Kernel</b> คือตารางน้ำหนักขนาดเล็ก ส่วนใหญ่มีขนาดเป็นเลขคี่ เช่น 3 × 3 หรือ 5 × 5 เพื่อให้มีช่องกลางพอดีกับ pixel ที่กำลังคำนวณ</p>
+
+  <figure class="fig">
+    <svg viewBox="0 0 570 185" role="img" aria-label="kernel ที่ใช้บ่อย 4 แบบ"><text class="lbl" x="66" y="22" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">Mean</text><rect x="15" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="32.0" y="53.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="49" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="66.0" y="53.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="83" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="100.0" y="53.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="15" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="32.0" y="87.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="49" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="66.0" y="87.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="83" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="100.0" y="87.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="15" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="32.0" y="121.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="49" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="66.0" y="121.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="83" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="100.0" y="121.0" fill="var(--ink)" style="font-size:12px">1</text><text class="lbl" x="66" y="157" text-anchor="middle" style="font-size:11px">หารด้วย 9</text><text class="lbl" x="66" y="175" text-anchor="middle" style="font-size:11px">ใช้เบลอ</text><text class="lbl" x="206" y="22" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">Gaussian</text><rect x="155" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="172.0" y="53.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="189" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="206.0" y="53.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="223" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="240.0" y="53.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="155" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="172.0" y="87.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="189" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="206.0" y="87.0" fill="var(--ink)" style="font-size:12px">4</text><rect x="223" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="240.0" y="87.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="155" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="172.0" y="121.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="189" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="206.0" y="121.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="223" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="240.0" y="121.0" fill="var(--ink)" style="font-size:12px">1</text><text class="lbl" x="206" y="157" text-anchor="middle" style="font-size:11px">หารด้วย 16</text><text class="lbl" x="206" y="175" text-anchor="middle" style="font-size:11px">ใช้เบลอนุ่ม</text><text class="lbl" x="346" y="22" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">Sharpen</text><rect x="295" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="312.0" y="53.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="329" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="346.0" y="53.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="363" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="380.0" y="53.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="295" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="312.0" y="87.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="329" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="346.0" y="87.0" fill="var(--ink)" style="font-size:12px">5</text><rect x="363" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="380.0" y="87.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="295" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="312.0" y="121.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="329" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="346.0" y="121.0" fill="var(--ink)" style="font-size:12px">-1</text><rect x="363" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="380.0" y="121.0" fill="var(--ink)" style="font-size:12px">0</text><text class="lbl" x="346" y="157" text-anchor="middle" style="font-size:11px">ผลรวม 1</text><text class="lbl" x="346" y="175" text-anchor="middle" style="font-size:11px">ใช้คมขึ้น</text><text class="lbl" x="486" y="22" text-anchor="middle" fill="var(--accent-hot)" style="font-size:13px">Laplacian</text><rect x="435" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="452.0" y="53.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="469" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="486.0" y="53.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="503" y="32" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="520.0" y="53.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="435" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="452.0" y="87.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="469" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="486.0" y="87.0" fill="var(--ink)" style="font-size:12px">-4</text><rect x="503" y="66" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="520.0" y="87.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="435" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="452.0" y="121.0" fill="var(--ink)" style="font-size:12px">0</text><rect x="469" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="486.0" y="121.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="503" y="100" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="520.0" y="121.0" fill="var(--ink)" style="font-size:12px">0</text><text class="lbl" x="486" y="157" text-anchor="middle" style="font-size:11px">ผลรวม 0</text><text class="lbl" x="486" y="175" text-anchor="middle" style="font-size:11px">ใช้หาขอบ</text></svg>
+    <figcaption><b>kernel ที่ใช้บ่อย</b> — ถ้าผลรวมของน้ำหนักเป็น 1 ความสว่างโดยรวมจะเท่าเดิม ถ้าผลรวมเป็น 0 ผลจะตอบสนองต่อการเปลี่ยนแปลงหรือขอบ</figcaption>
+  </figure>
+
+  <div class="note">
+    <b>เปรียบเทียบกับการถามความเห็นเพื่อนบ้าน</b><br>
+    ถ้าอยากรู้ว่าบ้านเราเงียบหรือไม่ แทนที่จะฟังแค่ในบ้าน เราถามบ้านรอบ ๆ อีก 8 หลังแล้วนำมาเฉลี่ย ผลที่ได้จะนิ่งกว่าและไม่ถูกหลอกด้วยเสียงดังครั้งเดียว นี่คือแนวคิดของ mean filter ส่วน median คือการเลือกคำตอบตรงกลาง ไม่สนใจคนที่ตอบสุดโต่ง
+  </div>
+
+  <h2>3.2 Convolution ทีละขั้น</h2>
+
+  <p>วาง kernel ทับบนภาพ คูณตัวเลขที่ซ้อนกันทีละคู่ บวกรวม แล้วนำผลไปเขียนลงตำแหน่งกลางของภาพผลลัพธ์ จากนั้นเลื่อน kernel ไปหนึ่งช่องแล้วทำซ้ำจนครบ</p>
+
+  <div class="convviz">
+    <h4>ดูทีละขั้น: mean filter 3 × 3 บนส่วนหนึ่งของภาพ P</h4>
+    <p>ภาพเข้าคือ <code>P[0:5, 1:6]</code> และ kernel คือเลข 1 ทั้ง 9 ช่องหารด้วย 9 กด ▶ เพื่อเลื่อน kernel ทีละตำแหน่ง แล้วดูการคูณและการบวกที่ด้านล่าง</p>
+    <script type="application/json">{"img": [[30, 40, 50, 50, 40], [60, 120, 130, 60, 40], [120, 200, 210, 140, 50], [130, 210, 250, 150, 50], [60, 140, 150, 70, 0]], "k": [[1, 1, 1], [1, 1, 1], [1, 1, 1]], "div": 9, "out": [[107, 111, 86], [159, 163, 120], [163, 169, 119]]}</script>
+  </div>
+
+  <h3>Correlation กับ convolution</h3>
+  <p>ตามนิยาม convolution ต้องหมุน kernel 180° ก่อนวาง แต่ OpenCV (<code>cv2.filter2D</code>) และ CNN วาง kernel ตามที่เขียนไว้เลย ซึ่งเรียกว่า <b>correlation</b> สำหรับ kernel ที่สมมาตร เช่น mean, Gaussian และ Laplacian ทั้งสองแบบได้ผลเท่ากัน ในทางปฏิบัติจึงมักเรียกปนกันว่า convolution</p>
+
+  <figure class="fig">
+    <svg viewBox="0 0 440 175" role="img" aria-label="convolution กลับ kernel 180 องศา">
+<defs><marker id="ah-c3-flip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="var(--accent-hot)"/></marker></defs><path d="M170 85 H250" stroke="var(--accent-hot)" stroke-width="2" marker-end="url(#ah-c3-flip)"/><rect x="50" y="35" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="67.0" y="56.0" fill="var(--ink)" style="font-size:12px">1</text><rect x="84" y="35" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="101.0" y="56.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="118" y="35" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="135.0" y="56.0" fill="var(--ink)" style="font-size:12px">3</text><rect x="50" y="69" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="67.0" y="90.0" fill="var(--ink)" style="font-size:12px">4</text><rect x="84" y="69" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="101.0" y="90.0" fill="var(--ink)" style="font-size:12px">5</text><rect x="118" y="69" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="135.0" y="90.0" fill="var(--ink)" style="font-size:12px">6</text><rect x="50" y="103" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="67.0" y="124.0" fill="var(--ink)" style="font-size:12px">7</text><rect x="84" y="103" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="101.0" y="124.0" fill="var(--ink)" style="font-size:12px">8</text><rect x="118" y="103" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="135.0" y="124.0" fill="var(--ink)" style="font-size:12px">9</text><rect x="280" y="35" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="297.0" y="56.0" fill="var(--ink)" style="font-size:12px">9</text><rect x="314" y="35" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="331.0" y="56.0" fill="var(--ink)" style="font-size:12px">8</text><rect x="348" y="35" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="365.0" y="56.0" fill="var(--ink)" style="font-size:12px">7</text><rect x="280" y="69" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="297.0" y="90.0" fill="var(--ink)" style="font-size:12px">6</text><rect x="314" y="69" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="331.0" y="90.0" fill="var(--ink)" style="font-size:12px">5</text><rect x="348" y="69" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="365.0" y="90.0" fill="var(--ink)" style="font-size:12px">4</text><rect x="280" y="103" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="297.0" y="124.0" fill="var(--ink)" style="font-size:12px">3</text><rect x="314" y="103" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="331.0" y="124.0" fill="var(--ink)" style="font-size:12px">2</text><rect x="348" y="103" width="34" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="365.0" y="124.0" fill="var(--ink)" style="font-size:12px">1</text>
+<text class="lbl" x="210" y="75" text-anchor="middle" style="font-size:11px">หมุน 180°</text>
+<text class="lbl" x="101" y="160" text-anchor="middle" style="font-size:12px">kernel ที่เขียนไว้ (correlation ใช้แบบนี้)</text>
+<text class="lbl" x="331" y="160" text-anchor="middle" style="font-size:12px">convolution ใช้แบบที่หมุนแล้ว</text>
+</svg>
+    <figcaption><b>การหมุน kernel 180°</b> — ต่างกันเฉพาะ kernel ที่ไม่สมมาตร ในแล็บส่วนที่ 4 kernel 1 ถึง 9 บนภาพ D ให้ผล 3450 (correlation) กับ 2550 (convolution)</figcaption>
+  </figure>
+
+  <div class="quiz check">
+    <div class="q" data-n="C1">ใช้ mean filter 3 × 3 แล้ว pixel หนึ่งมีเพื่อนบ้านรวมตัวเองเป็น 90, 100, 110, 100, 100, 100, 90, 100 และ 110 ค่าใหม่คือเท่าไร?</div>
+    <button class="choice">90</button>
+    <button class="choice" data-correct>100</button>
+    <button class="choice">900</button>
+    <div class="explain">ผลรวมคือ 900 และ mean filter หารด้วย 9 จึงได้ 100 คำตอบ 900 ลืมหาร ส่วน 90 คือค่าน้อยที่สุดในกรอบ ซึ่งเป็นผลของ minimum filter ไม่ใช่ mean</div>
+  </div>
+
+  <h2>3.3 Padding ขนาดผลลัพธ์ และ stride</h2>
+
+  <p>ที่ขอบภาพ kernel จะยื่นออกไปนอกภาพ จึงต้อง<b>เติมขอบ (padding)</b> ก่อน วิธีที่ใช้บ่อยคือ<b>เติมด้วย 0</b> (zero หรือ constant) และ<b>ก๊อปค่าที่ขอบ</b> (replicate) ถ้าไม่เติมขอบเลย ผลลัพธ์จะเล็กกว่าภาพเดิม</p>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 600 220" role="img" aria-label="zero padding เทียบกับ replicate padding ที่มุมภาพ P">
+<g class="fig-step s0"><rect x="40" y="40" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><rect x="42" y="42" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="60.0" y="64.0" fill="#fff">0</text><rect x="80" y="40" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><rect x="82" y="42" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="100.0" y="64.0" fill="#fff">0</text><rect x="120" y="40" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><rect x="122" y="42" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="140.0" y="64.0" fill="#fff">0</text><rect x="160" y="40" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><rect x="162" y="42" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="180.0" y="64.0" fill="#fff">0</text><rect x="40" y="80" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><rect x="42" y="82" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="60.0" y="104.0" fill="#fff">0</text><rect x="80" y="80" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><text class="num" x="100.0" y="104.0" fill="#fff">30</text><rect x="120" y="80" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><text class="num" x="140.0" y="104.0" fill="#fff">30</text><rect x="160" y="80" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)"/><text class="num" x="180.0" y="104.0" fill="#fff">40</text><rect x="40" y="120" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><rect x="42" y="122" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="60.0" y="144.0" fill="#fff">0</text><rect x="80" y="120" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><text class="num" x="100.0" y="144.0" fill="#fff">30</text><rect x="120" y="120" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)"/><text class="num" x="140.0" y="144.0" fill="#fff">60</text><rect x="160" y="120" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)"/><text class="num" x="180.0" y="144.0" fill="#fff">120</text><rect x="40" y="160" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><rect x="42" y="162" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="60.0" y="184.0" fill="#fff">0</text><rect x="80" y="160" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)"/><text class="num" x="100.0" y="184.0" fill="#fff">40</text><rect x="120" y="160" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)"/><text class="num" x="140.0" y="184.0" fill="#fff">120</text><rect x="160" y="160" width="40" height="40" fill="rgb(200,200,200)" stroke="var(--rule-2)"/><text class="num" x="180.0" y="184.0" fill="#000">200</text><rect x="40" y="40" width="120" height="120" fill="none" stroke="var(--accent-hot)" stroke-width="3"/><text class="lbl" x="230" y="58" style="font-size:12px" fill="var(--accent-hot)">Zero padding: เติมขอบด้วย 0</text><text class="lbl" x="230" y="82" style="font-size:12px">กรอบหนาคือ kernel 3 × 3 ที่ P[0, 0]</text><text class="lbl" x="230" y="106" style="font-size:12px">Laplacian = บน + ล่าง + ซ้าย + ขวา − 4 × กลาง</text><text class="lbl" x="230" y="130" style="font-size:12px">= 0 + 30 + 0 + 30 − 4 × 30 = -60</text><text class="lbl" x="230" y="154" style="font-size:12px" fill="var(--wrong)">ได้ค่าติดลบมาก เหมือนมีขอบปลอมที่ขอบภาพ</text></g><g class="fig-step s1"><rect x="40" y="40" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><rect x="42" y="42" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="60.0" y="64.0" fill="#fff">30</text><rect x="80" y="40" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><rect x="82" y="42" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="100.0" y="64.0" fill="#fff">30</text><rect x="120" y="40" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><rect x="122" y="42" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="140.0" y="64.0" fill="#fff">30</text><rect x="160" y="40" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)"/><rect x="162" y="42" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="180.0" y="64.0" fill="#fff">40</text><rect x="40" y="80" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><rect x="42" y="82" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="60.0" y="104.0" fill="#fff">30</text><rect x="80" y="80" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><text class="num" x="100.0" y="104.0" fill="#fff">30</text><rect x="120" y="80" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><text class="num" x="140.0" y="104.0" fill="#fff">30</text><rect x="160" y="80" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)"/><text class="num" x="180.0" y="104.0" fill="#fff">40</text><rect x="40" y="120" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><rect x="42" y="122" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="60.0" y="144.0" fill="#fff">30</text><rect x="80" y="120" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)"/><text class="num" x="100.0" y="144.0" fill="#fff">30</text><rect x="120" y="120" width="40" height="40" fill="rgb(60,60,60)" stroke="var(--rule-2)"/><text class="num" x="140.0" y="144.0" fill="#fff">60</text><rect x="160" y="120" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)"/><text class="num" x="180.0" y="144.0" fill="#fff">120</text><rect x="40" y="160" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)"/><rect x="42" y="162" width="36" height="36" fill="none" stroke="var(--wrong)" stroke-dasharray="4 3"/><text class="num" x="60.0" y="184.0" fill="#fff">40</text><rect x="80" y="160" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)"/><text class="num" x="100.0" y="184.0" fill="#fff">40</text><rect x="120" y="160" width="40" height="40" fill="rgb(120,120,120)" stroke="var(--rule-2)"/><text class="num" x="140.0" y="184.0" fill="#fff">120</text><rect x="160" y="160" width="40" height="40" fill="rgb(200,200,200)" stroke="var(--rule-2)"/><text class="num" x="180.0" y="184.0" fill="#000">200</text><rect x="40" y="40" width="120" height="120" fill="none" stroke="var(--accent-hot)" stroke-width="3"/><text class="lbl" x="230" y="58" style="font-size:12px" fill="var(--accent-hot)">Replicate: เติมขอบด้วยค่าที่ขอบ</text><text class="lbl" x="230" y="82" style="font-size:12px">กรอบหนาคือ kernel 3 × 3 ที่ P[0, 0]</text><text class="lbl" x="230" y="106" style="font-size:12px">Laplacian = บน + ล่าง + ซ้าย + ขวา − 4 × กลาง</text><text class="lbl" x="230" y="130" style="font-size:12px">= 30 + 30 + 30 + 30 − 4 × 30 = 0</text><text class="lbl" x="230" y="154" style="font-size:12px">ได้ 0 เพราะบริเวณนี้เรียบจริง ไม่มีขอบ</text></g></svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="1" step="1" value="0" aria-label="เลื่อนดูวิธีเติมขอบ">
+      <span class="fig-ctl-label"><span class="fig-step s0">zero padding</span><span class="fig-step s1">replicate</span></span>
+    </label>
+    <figcaption><b>มุมซ้ายบนของภาพ P</b> — ช่องเส้นประสีแดงคือขอบที่เติมเข้าไป มุมนี้เรียบ (30 ทั้งหมด) แต่ zero padding ทำให้ Laplacian ได้ −60 เหมือนมีขอบปลอม ส่วน replicate ได้ 0 ถูกต้อง</figcaption>
+  </figure>
+
+  <h3>ขนาดของผลลัพธ์</h3>
+  <p>ถ้าภาพขนาด N kernel ขนาด K เติมขอบ P ช่อง และเลื่อนทีละ S ช่อง (stride) ขนาดผลลัพธ์คือ</p>
+  <div class="note">
+    ขนาดผลลัพธ์ = <span class="floor">⌊<span class="frac"><span>N − K + 2P</span><span>S</span></span>⌋</span> + 1
+  </div>
+
+  <table>
+    <tr><th>ภาพ</th><th>kernel</th><th>padding</th><th>stride</th><th>ผลลัพธ์</th></tr>
+    <tr><td>6 × 6</td><td>3 × 3</td><td>0</td><td>1</td><td><span class="frac"><span>6 − 3 + 0</span><span>1</span></span> + 1 = <b>4 × 4</b></td></tr>
+    <tr><td>6 × 6</td><td>3 × 3</td><td>1</td><td>1</td><td><span class="frac"><span>6 − 3 + 2</span><span>1</span></span> + 1 = <b>6 × 6</b> (เท่าเดิม)</td></tr>
+    <tr><td>5 × 5</td><td>3 × 3</td><td>0</td><td>2</td><td><span class="frac"><span>5 − 3 + 0</span><span>2</span></span> + 1 = <b>2 × 2</b></td></tr>
+  </table>
+
+  <p>stride มากกว่า 1 คือการกระโดดข้ามตำแหน่ง ผลลัพธ์จึงเล็กลงเร็ว ซึ่งเป็นวิธีที่ CNN ใช้ย่อขนาดภาพ (คาบที่ 7) ส่วน OpenCV จะเติมขอบให้อัตโนมัติ ผลลัพธ์จึงมีขนาดเท่าภาพเดิมเสมอ</p>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    คิดว่าการเติมขอบไม่มีผลกับผลลัพธ์ ที่จริงแล้วการเติมด้วย 0 ทำให้ขอบภาพดูมืดลงเมื่อเบลอ และทำให้เกิดขอบปลอมเมื่อหาขอบ เมื่อไม่แน่ใจ ให้ใช้ replicate
+  </div>
+
+  <div class="quiz check">
+    <div class="q" data-n="C2">ภาพขนาด 100 × 100 ใช้ kernel 3 × 3 โดยไม่เติมขอบและเลื่อนทีละ 1 ช่อง ผลลัพธ์มีขนาดเท่าไร?</div>
+    <button class="choice">100 × 100</button>
+    <button class="choice" data-correct>98 × 98</button>
+    <button class="choice">97 × 97</button>
+    <div class="explain">kernel วางได้ตั้งแต่ตำแหน่งที่ช่องกลางห่างจากขอบ 1 ช่อง จึงหายไปด้านละ 1 ช่อง ได้ 100 − 3 + 1 = 98 คำตอบ 100 × 100 ต้องเติมขอบ 1 ช่อง และ 97 มาจากการลบ 3 โดยลืมบวก 1</div>
+  </div>
+
+  <h2>3.4 สัญญาณรบกวน 2 แบบ</h2>
+
+  <table>
+    <tr><th></th><th>Gaussian noise</th><th>Salt-and-pepper noise</th></tr>
+    <tr><td>หน้าตา</td><td>เม็ดละเอียดกระจายทั่วภาพ</td><td>จุดขาวและจุดดำกระจายเป็นจุด ๆ</td></tr>
+    <tr><td>เกิดจาก</td><td>แสงน้อย เซนเซอร์ร้อน</td><td>ข้อมูลเสียระหว่างส่งหรือบันทึก</td></tr>
+    <tr><td>ผลต่อ pixel</td><td>ทุก pixel เพี้ยนไปเล็กน้อย</td><td>บาง pixel เพี้ยนจนสุด (0 หรือ 255) ส่วนที่เหลือปกติ</td></tr>
+    <tr><td>ตัวกรองที่เหมาะ</td><td>Gaussian หรือ mean</td><td><b>median</b></td></tr>
+  </table>
+
+  <div class="viz" data-viz="filterlab" data-photos="camera,chelsea,coffee" data-noise="sp" data-filter="median">
+    <h4>เติมสัญญาณรบกวนแล้วกรอง</h4>
+    <p>เลือกชนิดและความแรงของสัญญาณรบกวน แล้วเลือกตัวกรอง ภาพเล็กด้านล่างคือภาพขยายของกรอบแดง (แตะที่ภาพเพื่อย้ายจุดซูม) ตัวเลขใต้ภาพบอกว่าต่างจากภาพต้นฉบับเฉลี่ยเท่าไรต่อ pixel ยิ่งน้อยยิ่งดี ลองสลับ median กับ mean บน salt-and-pepper</p>
+  </div>
+
+  <h2>3.5 ตัวกรองเพื่อลดสัญญาณรบกวน</h2>
+
+  <table>
+    <tr><th>ตัวกรอง</th><th>ทำอะไร</th><th>ข้อดี</th><th>ข้อเสีย</th></tr>
+    <tr><td>Mean (box)</td><td>เฉลี่ยทุกค่าในกรอบเท่า ๆ กัน</td><td>ง่ายและเร็ว</td><td>เบลอขอบมาก และกระจายจุดรบกวนออกไปรอบ ๆ</td></tr>
+    <tr><td>Gaussian</td><td>เฉลี่ยโดยให้น้ำหนักตรงกลางมากกว่า</td><td>เบลอนุ่ม เป็นธรรมชาติ ปรับระดับได้ด้วย σ</td><td>ยังเบลอขอบ และกำจัด salt-and-pepper ได้ไม่ดี</td></tr>
+    <tr><td>Median</td><td>เรียงค่าในกรอบแล้วเลือกค่ากลาง</td><td>กำจัด salt-and-pepper ได้ดีมาก และรักษาขอบได้ดีกว่า</td><td>ช้ากว่า และอาจลบรายละเอียดเล็ก ๆ ที่กว้างแค่ 1 pixel</td></tr>
+  </table>
+
+  <h3>ผลของ σ ใน Gaussian filter</h3>
+  <p>σ บอกความกว้างของ Gaussian ยิ่ง σ มาก kernel ยิ่งกว้าง และภาพยิ่งเบลอ OpenCV เลือกขนาด kernel ให้อัตโนมัติจาก σ ประมาณ 6σ + 1 เช่น σ = 1 จะใช้ kernel 7 × 7</p>
+
+  <h3>Median filter ที่จุดรบกวนของภาพ P</h3>
+  <figure class="fig">
+    <svg viewBox="0 0 560 200" role="img" aria-label="median filter ที่จุดรบกวนของภาพ P"><rect x="30" y="40" width="38" height="38" fill="rgb(150,150,150)" stroke="var(--rule-2)"/><text class="num" x="49.0" y="63.0" fill="#000">150</text><rect x="68" y="40" width="38" height="38" fill="rgb(50,50,50)" stroke="var(--rule-2)"/><text class="num" x="87.0" y="63.0" fill="#fff">50</text><rect x="106" y="40" width="38" height="38" fill="rgb(50,50,50)" stroke="var(--rule-2)"/><text class="num" x="125.0" y="63.0" fill="#fff">50</text><rect x="30" y="78" width="38" height="38" fill="rgb(70,70,70)" stroke="var(--rule-2)"/><text class="num" x="49.0" y="101.0" fill="#fff">70</text><rect x="68" y="78" width="38" height="38" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><text class="num" x="87.0" y="101.0" fill="#fff">0</text><rect x="106" y="78" width="38" height="38" fill="rgb(0,0,0)" stroke="var(--rule-2)"/><text class="num" x="125.0" y="101.0" fill="#fff">0</text><rect x="30" y="116" width="38" height="38" fill="rgb(60,60,60)" stroke="var(--rule-2)"/><text class="num" x="49.0" y="139.0" fill="#fff">60</text><rect x="68" y="116" width="38" height="38" fill="rgb(50,50,50)" stroke="var(--rule-2)"/><text class="num" x="87.0" y="139.0" fill="#fff">50</text><rect x="106" y="116" width="38" height="38" fill="rgb(50,50,50)" stroke="var(--rule-2)"/><text class="num" x="125.0" y="139.0" fill="#fff">50</text><rect x="70" y="80" width="34" height="34" fill="none" stroke="var(--wrong)" stroke-width="2.5"/><rect x="190" y="75" width="36" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="208.0" y="96" fill="var(--ink)" style="font-size:12px">0</text><rect x="230" y="75" width="36" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="248.0" y="96" fill="var(--ink)" style="font-size:12px">0</text><rect x="270" y="75" width="36" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="288.0" y="96" fill="var(--ink)" style="font-size:12px">50</text><rect x="310" y="75" width="36" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="328.0" y="96" fill="var(--ink)" style="font-size:12px">50</text><rect x="350" y="75" width="36" height="34" fill="var(--good-bg)" stroke="var(--good)"/><text class="num" x="368.0" y="96" fill="var(--ink)" style="font-size:12px">50</text><rect x="390" y="75" width="36" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="408.0" y="96" fill="var(--ink)" style="font-size:12px">50</text><rect x="430" y="75" width="36" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="448.0" y="96" fill="var(--ink)" style="font-size:12px">60</text><rect x="470" y="75" width="36" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="488.0" y="96" fill="var(--ink)" style="font-size:12px">70</text><rect x="510" y="75" width="36" height="34" fill="var(--paper)" stroke="var(--rule-3)"/><text class="num" x="528.0" y="96" fill="var(--ink)" style="font-size:12px">150</text><text class="lbl" x="190" y="63" style="font-size:12px">เรียงจากน้อยไปมาก (9 ค่า)</text><text class="lbl" x="368" y="131" text-anchor="middle" fill="var(--good)" style="font-size:12px">ตัวที่ 5 = median = 50</text><text class="lbl" x="30" y="28" style="font-size:12px">รอบ P[4, 5] = 0 (เติมขอบแบบ replicate)</text><text class="lbl" x="190" y="165" style="font-size:12px">ถ้าใช้ค่าเฉลี่ย: 480 หาร 9 ≈ 53.3 (จุดดำยังดึงค่ารอบ ๆ ให้ต่ำลง)</text></svg>
+    <figcaption><b>P[4, 5] = 0 คือจุดดำที่ผิดปกติ</b> — median เลือกได้ 50 ซึ่งใกล้กับพื้นหลังรอบ ๆ ส่วนค่าเฉลี่ยยังถูกจุดดำดึงให้ต่ำลง</figcaption>
+  </figure>
+
+  <p>ผลจากแล็บกับภาพผลไม้จริง (ค่าความต่างจากภาพต้นฉบับเฉลี่ยต่อ pixel ยิ่งน้อยยิ่งดี)</p>
+  <table>
+    <tr><th>สัญญาณรบกวน</th><th>ยังไม่กรอง</th><th>mean 3 × 3</th><th>Gaussian σ = 1</th><th>median 3 × 3</th></tr>
+    <tr><td>Gaussian (σ = 20)</td><td>15.46</td><td>6.06</td><td><b>5.56</b></td><td>7.18</td></tr>
+    <tr><td>Salt-and-pepper (5%)</td><td>6.36</td><td>7.22</td><td>6.70</td><td><b>1.90</b></td></tr>
+  </table>
+  <p>สังเกตว่ากับ salt-and-pepper การใช้ mean ทำให้แย่กว่าไม่กรองเสียอีก เพราะจุดขาวและจุดดำถูกเฉลี่ยกระจายไปทั้งกรอบ</p>
+
+  <div class="quiz check">
+    <div class="q" data-n="C3">ภาพสแกนเอกสารมีจุดดำเล็ก ๆ กระจายเป็นจุด ๆ ทั่วหน้า ควรใช้ตัวกรองใด?</div>
+    <button class="choice">mean filter ขนาดใหญ่</button>
+    <button class="choice" data-correct>median filter</button>
+    <button class="choice">Gaussian filter ที่ σ สูง</button>
+    <div class="explain">จุดดำที่กระจายเป็นจุด ๆ คือลักษณะของ salt-and-pepper ซึ่ง median กำจัดได้โดยแทนด้วยค่ากลางของเพื่อนบ้าน ส่วน mean และ Gaussian จะเฉลี่ยจุดดำเข้ากับรอบ ๆ ทำให้เป็นรอยเทาและตัวหนังสือเบลอไปด้วย</div>
+  </div>
+
+  <h2>3.6 ทำให้ภาพคมขึ้น (Sharpening)</h2>
+
+  <p>การทำให้คมคือการขยาย<b>ความต่างระหว่าง pixel กับเพื่อนบ้าน</b> ซึ่งตรงข้ามกับการเบลอ</p>
+
+  <h3>Laplacian</h3>
+  <p>kernel [[0, 1, 0], [1, −4, 1], [0, 1, 0]] มีผลรวมเป็น 0 พื้นที่เรียบจึงได้ 0 แต่ตรงขอบจะได้ค่าบวกหรือลบมาก ถ้าเอาผลนี้ไปลบออกจากภาพเดิม (หรือใช้ kernel sharpen ที่มี 5 ตรงกลาง) ขอบจะชัดขึ้น</p>
+
+  <h3>Unsharp masking</h3>
+  <div class="note">
+    ภาพคม = ภาพเดิม + ความแรง × (ภาพเดิม − ภาพเบลอ)<br>
+    ส่วนที่อยู่ในวงเล็บคือ<b>รายละเอียด</b>ที่หายไปตอนเบลอ เราจึงนำรายละเอียดนั้นกลับมาเพิ่มให้มากกว่าเดิม ชื่อนี้มาจากเทคนิคในห้องมืดของการล้างฟิล์ม
+  </div>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    เพิ่มความคมกับภาพที่มีสัญญาณรบกวน ผลคือ noise ชัดขึ้นด้วย เพราะ noise ก็เป็น "รายละเอียด" แบบหนึ่ง ควรลด noise ก่อนแล้วจึงเพิ่มความคม และระวังค่าเกิน 255 เช่น P[3, 3] = 250 หลัง unsharp ได้ 341.5 ต้องตัดไว้ที่ 255
+  </div>
+
+  <div class="viz" data-viz="kernellab" data-photos="camera,chelsea,astronaut">
+    <h4>ออกแบบ kernel 3 × 3 เอง</h4>
+    <p>เลือก kernel ตัวอย่าง หรือพิมพ์ตัวเลขเองในตาราง 3 × 3 แล้วดูผลบนภาพจริงทันที สังเกตความสัมพันธ์ระหว่างผลรวมของ kernel กับความสว่างของผลลัพธ์</p>
+  </div>
+
+  <h2>3.7 ปูทางสู่ CNN</h2>
+
+  <p>ใน Convolutional Neural Network (CNN) ซึ่งจะเรียนในคาบที่ 7 ชั้น convolution ก็คือการเลื่อน kernel แบบที่เราทำในคาบนี้ ต่างกันเพียงว่า<b>ตัวเลขใน kernel ไม่ได้ถูกเขียนเอง แต่โมเดลเรียนรู้เองจากข้อมูล</b> ชั้นแรก ๆ ของ CNN ที่เทรนเสร็จแล้วมักได้ kernel ที่หน้าตาคล้ายตัวหาขอบหรือตัวเบลอที่เราเห็นในกล่องด้านบน</p>
+
+  <h2>3.8 การใช้งานจริงในอุตสาหกรรม</h2>
+  <table>
+    <tr><th>งาน</th><th>ใช้เรื่องในคาบนี้อย่างไร</th></tr>
+    <tr><td>กล้องมือถือตอนถ่ายในที่แสงน้อย</td><td>ลด noise ก่อนด้วยตัวกรองที่รักษาขอบ แล้วจึงเพิ่มความคมเล็กน้อย</td></tr>
+    <tr><td>สแกนเอกสารและงาน OCR</td><td>ใช้ median ลบจุดเล็ก ๆ ที่เกิดจากฝุ่นหรือรอยบนกระดาษก่อนอ่านตัวอักษร</td></tr>
+    <tr><td>ตรวจชิ้นงานในโรงงาน</td><td>ใช้ Gaussian ลด noise ของกล้องก่อนหาขอบหรือรอยร้าว (คาบที่ 4)</td></tr>
+  </table>
+
+  <h2>คำนวณด้วยมือ (20 นาที)</h2>
+  <p class="lead">ใช้ภาพ P จากคาบที่ 1 หัวข้อ 1.3 แล้วตรวจคำตอบใน Colab ที่ส่วนที่ 12</p>
+
+  <div class="dl">
+    <a class="dl-btn file" href="files/ws3.pdf" download><b>ใบงานคำนวณด้วยมือ (PDF)</b><span>พิมพ์ไปทำในห้อง ใช้เวลาประมาณ 30 นาที</span></a>
+  </div>
+
+  <div class="lab">
+    <h4>ตัวอย่าง (ผู้สอนทำให้ดู) — mean filter 3 × 3 ที่ P[2, 4]</h4>
+    <p>ค่าเดิมคือ 140 ถ้าใช้ mean filter 3 × 3 ค่าใหม่จะเป็นเท่าไร?</p>
+    <p><b>ขั้นที่ 1</b> ตัดกรอบ 3 × 3 รอบ P[2, 4] คือแถว 1 ถึง 3 และคอลัมน์ 3 ถึง 5 ได้ [[130, 60, 40], [210, 140, 50], [250, 150, 50]]<br>
+    <b>ขั้นที่ 2</b> kernel ของ mean คือ 1 ทั้ง 9 ช่อง จึงคูณแล้วได้ค่าเดิม<br>
+    <b>ขั้นที่ 3</b> บวกรวม 130 + 60 + 40 + 210 + 140 + 50 + 250 + 150 + 50 = 1080<br>
+    <b>ขั้นที่ 4</b> หารด้วย 9 ได้ <span class="frac"><span>1080</span><span>9</span></span> = <b>120</b> ค่าใหม่จึงลดจาก 140 เป็น 120 เพราะได้เพื่อนบ้านทางขวาที่มืดมาช่วยเฉลี่ย</p>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 1 (ง่าย) — mean filter ที่ P[3, 1]</h4>
+    <p>หาค่าใหม่ของ P[3, 1] (ค่าเดิม 130) เมื่อใช้ mean filter 3 × 3</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p>กรอบรอบ P[3, 1] คือแถว 2 ถึง 4 และคอลัมน์ 0 ถึง 2 ได้ [[40, 120, 200], [40, 130, 210], [50, 60, 140]] ผลรวมคือ 40 + 120 + 200 + 40 + 130 + 210 + 50 + 60 + 140 = 990 จึงได้ <span class="frac"><span>990</span><span>9</span></span> = <b>110</b></p>
+    </details>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 2 (กลาง) — ขนาดผลลัพธ์และการเติมขอบ</h4>
+    <p>ก. ภาพ P ขนาด 6 × 6 ใช้ kernel 3 × 3 หาขนาดผลลัพธ์เมื่อ (1) ไม่เติมขอบ (2) เติมขอบ 1 ช่อง และ (3) ภาพ 5 × 5 ไม่เติมขอบแต่ stride เป็น 2<br>
+    ข. ใช้ Laplacian [[0, 1, 0], [1, −4, 1], [0, 1, 0]] ที่ P[0, 0] หาผลลัพธ์เมื่อเติมขอบด้วย 0 และเมื่อเติมแบบ replicate</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p><b>ก.</b> (1) <span class="frac"><span>6 − 3 + 0</span><span>1</span></span> + 1 = <b>4</b> (2) <span class="frac"><span>6 − 3 + 2</span><span>1</span></span> + 1 = <b>6</b> (3) <span class="frac"><span>5 − 3 + 0</span><span>2</span></span> + 1 = <b>2</b><br>
+      <b>ข.</b> Laplacian คือ บน + ล่าง + ซ้าย + ขวา − 4 × กลาง โดยค่ากลางคือ P[0, 0] = 30<br>
+      เติมด้วย 0: บนและซ้ายเป็น 0 ส่วนล่างคือ P[1, 0] = 30 และขวาคือ P[0, 1] = 30 จึงได้ 0 + 30 + 0 + 30 − 120 = <b>−60</b><br>
+      replicate: บนและซ้ายถูกก๊อปจาก P[0, 0] = 30 จึงได้ 30 + 30 + 30 + 30 − 120 = <b>0</b><br>
+      มุมนี้เป็นพื้นที่เรียบ คำตอบที่ถูกจึงควรเป็น 0 การเติมด้วย 0 ทำให้เกิดขอบปลอม</p>
+    </details>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 3 (ยาก) — median filter ที่จุดรบกวน</h4>
+    <p>P[4, 5] = 0 คือจุดดำที่ผิดปกติ หาค่าใหม่ด้วย median filter 3 × 3 (เติมขอบแบบ replicate) แล้วเทียบกับค่าเฉลี่ยของกรอบเดียวกัน</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p>P[4, 5] อยู่ที่คอลัมน์สุดท้าย คอลัมน์ทางขวาจึงต้องก๊อปจากคอลัมน์ 5 ได้กรอบ [[150, 50, 50], [70, 0, 0], [60, 50, 50]]<br>
+      เรียงจากน้อยไปมากได้ 0, 0, 50, 50, 50, 50, 60, 70, 150 ค่าที่ 5 คือ <b>50</b><br>
+      ค่าเฉลี่ยของกรอบเดียวกันคือ <span class="frac"><span>480</span><span>9</span></span> ≈ 53.3 ตัวเลขนี้ดูใกล้กัน แต่ mean จะทำให้ pixel รอบ ๆ ทั้ง 8 ตัวถูกดึงให้มืดลงด้วย ส่วน median เปลี่ยนเฉพาะจุดที่ผิดปกติ (ถ้าเติมขอบด้วย 0 ก็ยังได้ median เป็น 50 เช่นกัน)</p>
+    </details>
+  </div>
+
+  <h2>แล็บ Colab (50 นาที)</h2>
+
+  <p>ดาวน์โหลด notebook แล้วเปิดใน Colab ด้วยเมนู <b>File → Upload notebook</b> ไม่ต้องติดตั้งอะไรเพิ่ม</p>
+
+  <div class="dl">
+    <a class="dl-btn file" href="files/lab3.ipynb" download><b>lab3.ipynb</b><span>notebook ที่มีช่อง TODO ให้เติม</span></a>
+    <a class="dl-btn" href="https://colab.research.google.com/" target="_blank" rel="noopener"><b>Google Colab</b><span>colab.research.google.com</span></a>
+  </div>
+
+  <table>
+    <tr><th>ส่วน</th><th>ทำอะไร</th><th>เติมเอง</th></tr>
+    <tr><td>0–1</td><td>ฟังก์ชันแสดงภาพ และภาพ P, C, D</td><td></td></tr>
+    <tr><td>2–3</td><td><b>เขียน filter เองด้วย loop</b> ให้ตรงกับ <code>cv2.filter2D</code> แล้วจับเวลาเทียบกัน</td><td>TODO</td></tr>
+    <tr><td>4–6</td><td>correlation กับ convolution, เลือกวิธีเติมขอบ และเขียนสูตรขนาดผลลัพธ์</td><td>TODO</td></tr>
+    <tr><td>7–9</td><td>สร้างสัญญาณรบกวน 2 แบบ <b>เปรียบเทียบ mean, Gaussian และ median</b> และดูผลของ σ</td><td>TODO</td></tr>
+    <tr><td>10–11</td><td>unsharp masking และ<b>ออกแบบ kernel เอง</b></td><td>TODO</td></tr>
+    <tr><td>12–13</td><td>ตรวจคำตอบจากกระดาษด้วย assert และปูทางสู่ CNN</td><td>TODO</td></tr>
+  </table>
+
+  <div class="note">
+    <b>ถ้าติดตรงไหน</b><br>
+    ถ้าผลของ filter ที่เขียนเองไม่ตรงกับ OpenCV ให้ตรวจว่าเติมขอบด้วย 0 เหมือนกัน (<code>BORDER_CONSTANT</code>) ถ้าภาพหลังหาขอบเป็นสีดำทั้งภาพ แปลว่าค่าติดลบถูกตัดเป็น 0 ให้คำนวณเป็น float แล้วใช้ค่าสัมบูรณ์
+  </div>
+
+  <h2>Exit ticket (5 นาที)</h2>
+  <p class="lead">ตอบลงกระดาษก่อนออกจากห้อง</p>
+
+  <div class="lab">
+    <h4>ข้อ 1</h4>
+    <p>ภาพมีจุดขาวและจุดดำกระจายเป็นจุด ๆ ควรใช้ mean หรือ median และเพราะอะไร?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>ใช้ <b>median</b> เพราะจุดขาวและจุดดำเป็นค่าสุดโต่ง เมื่อเรียงค่าในกรอบแล้วจะไปอยู่ที่ปลาย ค่ากลางจึงไม่ถูกรบกวน ส่วน mean จะเฉลี่ยจุดเหล่านั้นกระจายไปรอบ ๆ</p></details>
+  </div>
+  <div class="lab">
+    <h4>ข้อ 2</h4>
+    <p>ภาพขนาด 50 × 50 ใช้ kernel 5 × 5 โดยไม่เติมขอบ ผลลัพธ์มีขนาดเท่าไร?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>50 − 5 + 1 = <b>46 × 46</b> เพราะหายไปด้านละ 2 ช่อง</p></details>
+  </div>
+  <div class="lab">
+    <h4>ข้อ 3</h4>
+    <p>เพิ่ม σ ของ Gaussian filter จาก 1 เป็น 3 ภาพจะเปลี่ยนไปอย่างไร?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>ภาพจะ<b>เบลอมากขึ้น</b> เพราะ kernel กว้างขึ้นและใช้เพื่อนบ้านที่อยู่ไกลออกไปมาเฉลี่ยด้วย</p></details>
+  </div>
+
+  <h2>แหล่งเรียนรู้เพิ่มเติม</h2>
+  <div class="dl">
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_imgproc/py_filtering/py_filtering.markdown" target="_blank" rel="noopener"><b>OpenCV: Smoothing Images</b><span>filter2D, blur, GaussianBlur และ medianBlur</span></a>
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_imgproc/py_gradients/py_gradients.markdown" target="_blank" rel="noopener"><b>OpenCV: Image Gradients</b><span>Laplacian และ Sobel (ปูทางคาบที่ 4)</span></a>
+    <a class="dl-btn" href="https://numpy.org/doc/stable/reference/generated/numpy.pad.html" target="_blank" rel="noopener"><b>NumPy: pad</b><span>วิธีเติมขอบแบบต่าง ๆ</span></a>
+  </div>
+
+  <h2>แบบทดสอบ: เลือกตอบ</h2>
+  <p class="lead">เลือกได้ข้อละครั้งเดียว คิดให้ดีก่อนกด</p>
+
+  <div class="quiz">
+    <div class="q" data-n="Q1">ข้อใดเป็น neighborhood operation?</div>
+    <button class="choice">negative</button>
+    <button class="choice">gamma correction</button>
+    <button class="choice" data-correct>Gaussian blur</button>
+    <button class="choice">histogram equalization</button>
+    <div class="explain">Gaussian blur ใช้ค่าของเพื่อนบ้านรอบ pixel มาเฉลี่ยแบบถ่วงน้ำหนัก ส่วน negative, gamma และ histogram equalization ล้วนเปลี่ยนค่าแต่ละ pixel ด้วยตารางแปลงที่ขึ้นกับค่าเดิมของ pixel นั้นเท่านั้น</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q2">ทำไม kernel ส่วนใหญ่จึงมีขนาดเป็นเลขคี่ เช่น 3 × 3 หรือ 5 × 5?</div>
+    <button class="choice">เพราะคำนวณเร็วกว่า</button>
+    <button class="choice" data-correct>เพื่อให้มีช่องกลางพอดีกับ pixel ที่กำลังคำนวณ</button>
+    <button class="choice">เพราะ OpenCV ไม่รับเลขคู่เลย</button>
+    <button class="choice">เพื่อให้ผลรวมของ kernel เป็น 1</button>
+    <div class="explain">ขนาดเลขคี่ทำให้มีช่องกลางหนึ่งช่องและมีเพื่อนบ้านเท่ากันทุกด้าน ความเร็วไม่ได้ขึ้นกับเลขคี่หรือคู่ OpenCV บางฟังก์ชันรับเลขคู่ได้ และผลรวมของ kernel ขึ้นกับตัวเลขข้างใน ไม่ใช่ขนาด</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q3">kernel ที่มีผลรวมของน้ำหนักเป็น 1 จะให้ผลแบบใด?</div>
+    <button class="choice" data-correct>ความสว่างโดยรวมของภาพเท่าเดิม</button>
+    <button class="choice">ภาพมืดลงทั้งภาพ</button>
+    <button class="choice">เหลือเฉพาะขอบ ส่วนที่เรียบกลายเป็นดำ</button>
+    <button class="choice">ภาพสว่างขึ้นเป็นสองเท่า</button>
+    <div class="explain">ในบริเวณที่เรียบ ผลรวมที่เป็น 1 ทำให้ได้ค่าเดิม ความสว่างโดยรวมจึงไม่เปลี่ยน ภาพจะมืดลงถ้าผลรวมน้อยกว่า 1 ส่วนการเหลือเฉพาะขอบเกิดเมื่อผลรวมเป็น 0 และภาพสว่างขึ้นสองเท่าต้องใช้ผลรวม 2</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q4">mean filter 3 × 3 กับกรอบที่มีค่า 10, 20, 30, 40, 50, 60, 70, 80 และ 90 ได้ผลเท่าไร?</div>
+    <button class="choice">450</button>
+    <button class="choice" data-correct>50</button>
+    <button class="choice">45</button>
+    <button class="choice">90</button>
+    <div class="explain">ผลรวมคือ 450 หารด้วย 9 ได้ 50 คำตอบ 450 ลืมหาร คำตอบ 45 หารด้วย 10 ซึ่งผิดจำนวนช่อง และ 90 คือค่ามากที่สุดในกรอบ ซึ่งเป็นผลของ maximum filter</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q5">median ของกรอบที่มีค่า 5, 200, 50, 55, 0, 60, 52, 58 และ 255 คือเท่าไร?</div>
+    <button class="choice">0</button>
+    <button class="choice" data-correct>55</button>
+    <button class="choice">81.7</button>
+    <button class="choice">255</button>
+    <div class="explain">เรียงได้ 0, 5, 50, 52, 55, 58, 60, 200, 255 ค่าที่ 5 คือ 55 คำตอบ 81.7 คือค่าเฉลี่ย ซึ่งถูกค่าสุดโต่ง 200 และ 255 ดึงขึ้นไป ส่วน 0 และ 255 คือค่าน้อยที่สุดและมากที่สุดในกรอบ</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q6">ทำไมการเติมขอบด้วย 0 จึงทำให้ขอบภาพดูมืดลงหลังเบลอ?</div>
+    <button class="choice">เพราะ 0 ทำให้ kernel เล็กลง</button>
+    <button class="choice" data-correct>เพราะค่า 0 ที่เติมเข้าไปถูกนำมาเฉลี่ยด้วย</button>
+    <button class="choice">เพราะ OpenCV ไม่คำนวณที่ขอบ</button>
+    <button class="choice">เพราะขอบภาพมืดอยู่แล้ว</button>
+    <div class="explain">ที่ขอบ kernel ยื่นออกไปนอกภาพ ค่า 0 ที่เติมไว้จึงถูกนำมาเฉลี่ยรวมด้วย ผลจึงต่ำกว่าความจริง kernel ไม่ได้เล็กลง OpenCV คำนวณที่ขอบด้วยโดยเติมขอบให้ และถึงขอบภาพจะสว่าง ก็ยังมืดลงได้เพราะ 0 ที่เติมเข้าไป</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q7">unsharp masking ทำให้ภาพคมขึ้นได้อย่างไร?</div>
+    <button class="choice">ลดจำนวน pixel ของภาพ</button>
+    <button class="choice">เบลอภาพสองรอบ</button>
+    <button class="choice" data-correct>นำรายละเอียดที่ได้จาก "ภาพเดิมลบภาพเบลอ" มาบวกเพิ่มให้ภาพเดิม</button>
+    <button class="choice">เปลี่ยนภาพเป็นภาพขาวดำ</button>
+    <div class="explain">ภาพเดิมลบภาพเบลอจะเหลือเฉพาะรายละเอียดและขอบ เมื่อนำไปบวกเพิ่มให้ภาพเดิม ขอบจึงชัดขึ้น การลดจำนวน pixel ทำให้ภาพหยาบลง การเบลอสองรอบทำให้เบลอมากขึ้น และการเปลี่ยนเป็นขาวดำไม่เกี่ยวกับความคม</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q8">ชั้น convolution ใน CNN ต่างจาก kernel ที่เราเขียนในคาบนี้อย่างไร?</div>
+    <button class="choice">CNN ไม่ใช้การคูณแล้วบวก</button>
+    <button class="choice" data-correct>ตัวเลขใน kernel ของ CNN ได้มาจากการเรียนรู้จากข้อมูล</button>
+    <button class="choice">CNN ใช้ได้เฉพาะ kernel ขนาด 1 × 1</button>
+    <button class="choice">CNN ใช้ได้เฉพาะภาพสี</button>
+    <div class="explain">หลักการเลื่อน kernel แล้วคูณบวกเหมือนกันทุกประการ ต่างกันที่ตัวเลขใน kernel ซึ่ง CNN ปรับเองระหว่างการเทรน CNN ใช้ kernel ได้หลายขนาด เช่น 3 × 3 และใช้ได้ทั้งภาพเทาและภาพสี</div>
+  </div>
+
+</main>
+
+<script src="site.js?v=2026121701"></script>
+<script src="img/photos.js?v=2026121604"></script>
+<script src="viz.js?v=2026121701"></script>
+</body>
+</html>

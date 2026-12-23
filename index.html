@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Lab: Image Processing และ Computer Vision เบื้องต้น</title>
+<link rel="icon" type="image/png" href="favicon.png?v=1">
+<link rel="stylesheet" href="style.css?v=2026121701">
+</head>
+<body>
+
+<main>
+  <div class="eyebrow">Image Processing Lab</div>
+  <h1>Image Lab</h1>
+  <p class="lead">เริ่มจากภาพที่เป็นตารางตัวเลข ไปจนถึงโมเดลที่จำแนกและหาวัตถุในภาพได้ โดยใช้เพียง Google Colab</p>
+
+  <p>ให้เรียนตามลำดับ ทุกคาบมีการบรรยายสั้น ๆ การคำนวณด้วยมือบนภาพตัวเลขขนาดเล็ก และแล็บใน Colab ที่ช่วยตรวจคำตอบจากกระดาษให้ ภาพตัวเลข P (ภาพเทา 6×6) และ C (ภาพสี 4×4) จากคาบที่ 1 จะถูกใช้ซ้ำในทุกคาบ</p>
+
+  <h2>ส่วนที่ 1: พื้นฐาน Image Processing</h2>
+  <div class="cards">
+    <a class="card" href="ch1.html">
+      <div class="k">คาบที่ 1</div>
+      <div class="t">ภาพดิจิทัลและปริภูมิสี</div>
+      <div class="d">sampling, quantization, pixel, uint8, RGB, Gray, HSV, BGR กับ RGB, cv2.inRange</div>
+    </a>
+    <a class="card" href="ch2.html">
+      <div class="k">คาบที่ 2</div>
+      <div class="t">การปรับความสว่างและฮิสโตแกรม</div>
+      <div class="d">point operation, gamma, histogram, histogram equalization, CLAHE</div>
+    </a>
+    <a class="card" href="ch3.html">
+      <div class="k">คาบที่ 3</div>
+      <div class="t">Convolution และการกรองภาพ</div>
+      <div class="d">kernel, padding, noise, mean, Gaussian, median, sharpening</div>
+    </a>
+    <a class="card" href="ch4.html">
+      <div class="k">คาบที่ 4</div>
+      <div class="t">การตรวจจับขอบและ Thresholding</div>
+      <div class="d">gradient, Sobel, Canny, Otsu, adaptive threshold</div>
+    </a>
+    <a class="card" href="ch5.html">
+      <div class="k">คาบที่ 5</div>
+      <div class="t">Morphology และ Contour</div>
+      <div class="d">erosion, dilation, opening, closing, contour, นับวัตถุ</div>
+    </a>
+  </div>
+
+  <h2>ส่วนที่ 2: Dataset และโมเดล</h2>
+  <div class="cards">
+    <div class="card soon">
+      <div class="k">คาบที่ 6 (เร็ว ๆ นี้)</div>
+      <div class="t">การสร้าง Image Dataset</div>
+      <div class="d">เก็บภาพ, label, YOLO format, train/val/test, augmentation</div>
+    </div>
+    <div class="card soon">
+      <div class="k">คาบที่ 7 (เร็ว ๆ นี้)</div>
+      <div class="t">CNN และ Image Classification</div>
+      <div class="d">convolution layer, pooling, transfer learning, MobileNetV2</div>
+    </div>
+    <div class="card soon">
+      <div class="k">คาบที่ 8 (เร็ว ๆ นี้)</div>
+      <div class="t">การวัดผลและปรับปรุงโมเดล</div>
+      <div class="d">confusion matrix, precision, recall, F1, overfitting</div>
+    </div>
+    <div class="card soon">
+      <div class="k">คาบที่ 9 (เร็ว ๆ นี้)</div>
+      <div class="t">Object Detection ด้วย YOLO</div>
+      <div class="d">bounding box, IoU, NMS, mAP@0.5, Ultralytics</div>
+    </div>
+  </div>
+
+  <h2>วิธีใช้หน้าเว็บนี้</h2>
+  <ul>
+    <li>กด <kbd>S</kbd> เพื่อซ่อน/แสดงเมนูด้านซ้าย</li>
+    <li>กด <kbd>←</kbd> <kbd>→</kbd> เพื่อข้ามไปหน้าก่อนหน้า/ถัดไป</li>
+    <li>แบบทดสอบเลือกตอบได้ <strong>ครั้งเดียวต่อข้อ</strong> — คิดให้ดีก่อนกด</li>
+    <li>กล่องที่มีภาพถ่ายพร้อมแถบเลื่อนหรือปุ่ม เลื่อนหรือแตะได้ ภาพ histogram และกราฟจะเปลี่ยนตามทันที และใช้บนมือถือได้</li>
+    <li>ปุ่ม <b>PDF</b> มุมขวาบน บันทึกหน้านั้นเป็น PDF พร้อมเฉลย</li>
+  </ul>
+
+  <div class="note">
+    <b>ก่อนเริ่ม:</b> ต้องมีบัญชี Google และเปิด <a href="https://colab.research.google.com/" target="_blank" rel="noopener">Google Colab</a> ได้ ไม่ต้องติดตั้งโปรแกรมใดในเครื่อง
+  </div>
+</main>
+
+<script src="site.js?v=2026121701"></script>
+</body>
+</html>

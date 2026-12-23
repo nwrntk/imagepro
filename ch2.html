@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คาบที่ 2: การปรับความสว่างและฮิสโตแกรม — Image Lab</title>
+<link rel="icon" type="image/png" href="favicon.png?v=1">
+<link rel="stylesheet" href="style.css?v=2026121701">
+</head>
+<body>
+
+<main>
+  <div class="eyebrow">Chapter 02 — คาบที่ 2</div>
+  <h1>การปรับความสว่างและฮิสโตแกรม — แก้ตัวเลขทีละ pixel</h1>
+  <p class="lead">เมื่อจบคาบนี้ เราจะอ่าน histogram แล้วบอกได้ว่าภาพมีปัญหาอะไร และเลือกวิธีแก้ได้ ไม่ว่าจะเป็นการปรับ gamma การยืด contrast หรือการ equalize</p>
+
+  <div class="note">
+    <b>สิ่งที่จะทำได้หลังจบคาบ</b><br>
+    1. อธิบายได้ว่า point operation คืออะไร และอ่านหรือวาดกราฟ transformation function ได้<br>
+    2. คำนวณ negative, brightness, contrast stretching และ gamma ของ pixel ด้วยมือได้<br>
+    3. อ่าน histogram แล้วแยกได้ว่าภาพมืด สว่าง contrast ต่ำ หรือ contrast สูง<br>
+    4. ทำ histogram equalization ทีละขั้นด้วยตาราง แล้วเขียนโค้ดเองให้ได้ผลตรงกับ <code>cv2.equalizeHist</code>
+  </div>
+
+  <h2>2.0 ทฤษฎี: histogram คือการแจกแจงของความสว่าง</h2>
+
+  <p>ลองนึกภาพว่าภาพทั้งภาพคือถุงที่มี pixel อยู่ N ใบ ถ้าสุ่มหยิบขึ้นมาหนึ่งใบ ความสว่างที่ได้ก็คือ<b>ตัวแปรสุ่ม</b> และ histogram ก็บอกว่าแต่ละค่ามีโอกาสถูกหยิบได้มากน้อยเพียงใด</p>
+
+  <table>
+    <tr><th>สัญลักษณ์</th><th>ชื่อ</th><th>ความหมาย</th><th>ภาพ D (N = 16)</th></tr>
+    <tr><td>h(a)</td><td>Histogram</td><td>จำนวน pixel ที่มีค่า a</td><td>h(70) = 6</td></tr>
+    <tr><td>p(a) = <span class="frac"><span>h(a)</span><span>N</span></span></td><td>PDF (probability density)</td><td>สัดส่วนของค่า a เมื่อรวมทุกค่าจะได้ 1</td><td>p(70) = <span class="frac"><span>6</span><span>16</span></span> = 0.375</td></tr>
+    <tr><td>P(a) = p(0) + … + p(a)</td><td>CDF (distribution function)</td><td>สัดส่วนของ pixel ที่มีค่าไม่เกิน a เริ่มที่ 0 จบที่ 1 และไม่มีวันลดลง</td><td>P(70) = <span class="frac"><span>12</span><span>16</span></span> = 0.75</td></tr>
+  </table>
+
+  <h3>ตัวเลขสรุปที่อ่านได้จาก histogram</h3>
+  <table>
+    <tr><th>ค่าสรุป</th><th>บอกอะไร</th><th>ภาพ D</th></tr>
+    <tr><td>Mean (ค่าเฉลี่ย)</td><td>ภาพโดยรวมสว่างหรือมืด</td><td><span class="frac"><span>40×1 + 50×5 + 70×6 + 100×3 + 125×1</span><span>16</span></span> = <span class="frac"><span>1135</span><span>16</span></span> = <b>70.94</b></td></tr>
+    <tr><td>Standard deviation</td><td>ค่ากระจายกว้างแค่ไหน ซึ่งก็คือ contrast</td><td><b>23.20</b> (เทียบกับภาพผลไม้ในแล็บที่ได้ 45.8)</td></tr>
+    <tr><td>Mode</td><td>ค่าที่พบบ่อยที่สุด ซึ่งมักเป็นพื้นหลัง</td><td><b>70</b> (มี 6 จุด)</td></tr>
+    <tr><td>Percentile p%</td><td>ค่าที่มี pixel p% ต่ำกว่าหรือเท่ากับค่านี้ โดย 50% คือ median</td><td>median = <b>70</b></td></tr>
+  </table>
+
+  <h3>ตระกูลของ point operation</h3>
+  <table>
+    <tr><th>ตระกูล</th><th>สูตร</th><th>ใช้เมื่อ</th></tr>
+    <tr><td>เส้นตรง</td><td>s = r (identity), s = 255 − r (negative) และ s = a × r + b</td><td>ปรับความสว่างและ contrast ทั่วไป รวมถึงการดูภาพ X-ray</td></tr>
+    <tr><td>Log</td><td>s = c × log(1 + r) โดย c = <span class="frac"><span>255</span><span>log 256</span></span></td><td>ภาพที่มืดเกือบทั้งภาพแต่มีจุดสว่างจัด เช่น ภาพดาว log จะดึงส่วนมืดขึ้นแรงมาก เช่น r = 3 กลายเป็น 64 และ r = 15 กลายเป็น 128</td></tr>
+    <tr><td>Power-law (gamma)</td><td>s = 255 × (<span class="frac"><span>r</span><span>255</span></span>)<sup>γ</sup></td><td>ปรับส่วนมืดหรือส่วนสว่างแบบค่อยเป็นค่อยไป (หัวข้อ 2.3)</td></tr>
+    <tr><td>อิง histogram</td><td>stretching และ equalization</td><td>ให้ภาพเป็นตัวกำหนดค่าพารามิเตอร์เองจาก histogram (หัวข้อ 2.3 และ 2.5)</td></tr>
+  </table>
+
+  <div class="note">
+    <b>ทำไม stretching ควรใช้ percentile แทน min และ max</b><br>
+    ถ้ามี pixel ผิดปกติแม้เพียงจุดเดียว เช่น จุดรบกวนค่า 0 ในภาพ P ค่า min จะติดอยู่ที่ 0 และการยืดแทบไม่เกิดผล วิธีแก้คือใช้ percentile 1% และ 99% แทน แล้วยอมให้ pixel ที่อยู่นอกช่วงไปติด 0 หรือ 255 ลองทำได้ในกล่องของหัวข้อ 2.3 โดยเลือก "stretch" แล้วปรับค่า p
+  </div>
+
+  <p class="viz-credit">เรียบเรียงจาก I.T. Young, J.J. Gerbrands และ L.J. van Vliet, <i>Fundamentals of Image Processing</i> (TU Delft) หัวข้อ 3.5 และ 9.1 และเอกสารประกอบการสอน <i>Digital Image Processing</i> (MRCET) Unit II</p>
+
+  <div class="quiz check">
+    <div class="q" data-n="C0">ภาพ A มี mean 120 และ std 15 ส่วนภาพ B มี mean 120 และ std 65 ข้อใดถูก?</div>
+    <button class="choice">A สว่างกว่า B</button>
+    <button class="choice" data-correct>สว่างโดยรวมเท่ากัน แต่ B มี contrast สูงกว่า</button>
+    <button class="choice">B มืดกว่า A</button>
+    <div class="explain">mean เท่ากันแปลว่าความสว่างโดยรวมเท่ากัน ส่วน std บอกความกว้างของ histogram ภาพ B กระจายกว้างกว่าจึงมี contrast สูงกว่า การเทียบความสว่างต้องดูที่ mean ไม่ใช่ std</div>
+  </div>
+
+  <h2>2.1 Point operation คืออะไร</h2>
+
+  <p><b>Point operation</b> คือการแปลงที่ค่าใหม่ของ pixel ขึ้นกับ<b>ค่าเดิมของ pixel นั้นเพียงจุดเดียว</b> โดยไม่สนใจเพื่อนบ้านและไม่สนใจตำแหน่ง</p>
+  <p>เขียนเป็นสูตรได้ว่า s = T(r) โดย r คือค่าเดิม s คือค่าใหม่ และ T คือกฎการแปลง</p>
+
+  <div class="note">
+    <b>เปรียบเทียบกับตารางแปลงคะแนนเป็นเกรด</b><br>
+    ใครได้ 85 คะแนนก็ได้เกรด A ไม่ว่าเพื่อนข้าง ๆ จะได้เท่าไร point operation ก็คือตารางแปลงแบบนี้ ใน OpenCV เรียกตารางนี้ว่า LUT (Look-Up Table) ซึ่งมี 256 ช่อง ช่องละหนึ่งค่า
+  </div>
+
+  <p>ในคาบหน้า (convolution) จะต่างออกไป เพราะค่าใหม่ขึ้นกับ<b>เพื่อนบ้าน</b>ด้วย ซึ่งเรียกว่า neighborhood operation</p>
+
+  <h2>2.2 ความสว่าง contrast และ negative</h2>
+
+  <table>
+    <tr><th>การแปลง</th><th>สูตร</th><th>ผลต่อภาพ</th></tr>
+    <tr><td>ความสว่าง (Brightness)</td><td>s = r + b</td><td>เลื่อนทุกค่าขึ้นหรือลงเท่ากัน</td></tr>
+    <tr><td>Contrast</td><td>s = a × r</td><td>ถ้า a &gt; 1 ค่าจะห่างกันมากขึ้น ถ้า a &lt; 1 ค่าจะใกล้กันมากขึ้น</td></tr>
+    <tr><td>Negative</td><td>s = 255 − r</td><td>ส่วนมืดกลายเป็นสว่าง ส่วนสว่างกลายเป็นมืด ใช้ดูภาพ X-ray</td></tr>
+  </table>
+
+<pre>row = P[3].astype(np.int16)                     <span class="out"># [ 40 130 210 250 150  50]</span>
+print(255 - row)                                <span class="out"># [215 125  45   5 105 205]   negative</span>
+print(np.clip(row + 50, 0, 255))                <span class="out"># [ 90 180 255 255 200 100]   +50</span>
+print(np.clip(row * 1.5, 0, 255).astype(np.uint8))  <span class="out"># [ 60 195 255 255 225  75]   x1.5</span></pre>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    บวกหรือคูณบน uint8 โดยตรงแล้วเกิด overflow (ดูคาบที่ 1) และเมื่อ clip แล้ว ค่า 210 กับ 250 จะกลายเป็น 255 เท่ากัน <b>ข้อมูลส่วนนั้นจึงหายไปถาวร</b> ปรับกลับไม่ได้
+  </div>
+
+  <h2>2.3 กราฟ transformation function, stretching และ gamma</h2>
+
+  <p>เราวาด T(r) เป็นกราฟได้ โดยแกนนอนคือค่าเดิม แกนตั้งคือค่าใหม่ และเส้นประแนวทแยงคือการไม่เปลี่ยนค่า <b>ถ้าเส้นอยู่เหนือเส้นทแยง ภาพจะสว่างขึ้น ถ้าอยู่ใต้เส้นทแยง ภาพจะมืดลง</b> และยิ่งเส้นชันมาก contrast ก็ยิ่งเพิ่มขึ้น</p>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 480 290" role="img" aria-label="กราฟ transformation function">
+<line x1="60" y1="30" x2="60" y2="250" stroke="var(--ink-soft)"/><line x1="60" y1="250" x2="280" y2="250" stroke="var(--ink-soft)"/><text class="lbl" x="60.0" y="264" text-anchor="middle">0</text><text class="lbl" x="54" y="253.0" text-anchor="end">0</text><text class="lbl" x="170.4" y="264" text-anchor="middle">128</text><text class="lbl" x="54" y="142.6" text-anchor="end">128</text><text class="lbl" x="280.0" y="264" text-anchor="middle">255</text><text class="lbl" x="54" y="33.0" text-anchor="end">255</text><text class="lbl" x="280" y="278" text-anchor="end">r (ค่าเดิม) →</text><text class="lbl" x="60" y="22">↑ s (ค่าใหม่)</text><polyline points="60.0,250.0 62.6,247.4 65.2,244.8 67.8,242.2 70.4,239.6 72.9,237.1 75.5,234.5 78.1,231.9 80.7,229.3 83.3,226.7 85.9,224.1 88.5,221.5 91.1,218.9 93.6,216.4 96.2,213.8 98.8,211.2 101.4,208.6 104.0,206.0 106.6,203.4 109.2,200.8 111.8,198.2 114.4,195.6 116.9,193.1 119.5,190.5 122.1,187.9 124.7,185.3 127.3,182.7 129.9,180.1 132.5,177.5 135.1,174.9 137.6,172.4 140.2,169.8 142.8,167.2 145.4,164.6 148.0,162.0 150.6,159.4 153.2,156.8 155.8,154.2 158.4,151.6 160.9,149.1 163.5,146.5 166.1,143.9 168.7,141.3 171.3,138.7 173.9,136.1 176.5,133.5 179.1,130.9 181.6,128.4 184.2,125.8 186.8,123.2 189.4,120.6 192.0,118.0 194.6,115.4 197.2,112.8 199.8,110.2 202.4,107.6 204.9,105.1 207.5,102.5 210.1,99.9 212.7,97.3 215.3,94.7 217.9,92.1 220.5,89.5 223.1,86.9 225.6,84.4 228.2,81.8 230.8,79.2 233.4,76.6 236.0,74.0 238.6,71.4 241.2,68.8 243.8,66.2 246.4,63.6 248.9,61.1 251.5,58.5 254.1,55.9 256.7,53.3 259.3,50.7 261.9,48.1 264.5,45.5 267.1,42.9 269.6,40.4 272.2,37.8 274.8,35.2 277.4,32.6 280.0,30.0" fill="none" stroke="var(--rule-2)" stroke-width="1.5" stroke-dasharray="4 3"/><g class="fig-step s0"><polyline points="60.0,250.0 62.6,247.4 65.2,244.8 67.8,242.2 70.4,239.6 72.9,237.1 75.5,234.5 78.1,231.9 80.7,229.3 83.3,226.7 85.9,224.1 88.5,221.5 91.1,218.9 93.6,216.4 96.2,213.8 98.8,211.2 101.4,208.6 104.0,206.0 106.6,203.4 109.2,200.8 111.8,198.2 114.4,195.6 116.9,193.1 119.5,190.5 122.1,187.9 124.7,185.3 127.3,182.7 129.9,180.1 132.5,177.5 135.1,174.9 137.6,172.4 140.2,169.8 142.8,167.2 145.4,164.6 148.0,162.0 150.6,159.4 153.2,156.8 155.8,154.2 158.4,151.6 160.9,149.1 163.5,146.5 166.1,143.9 168.7,141.3 171.3,138.7 173.9,136.1 176.5,133.5 179.1,130.9 181.6,128.4 184.2,125.8 186.8,123.2 189.4,120.6 192.0,118.0 194.6,115.4 197.2,112.8 199.8,110.2 202.4,107.6 204.9,105.1 207.5,102.5 210.1,99.9 212.7,97.3 215.3,94.7 217.9,92.1 220.5,89.5 223.1,86.9 225.6,84.4 228.2,81.8 230.8,79.2 233.4,76.6 236.0,74.0 238.6,71.4 241.2,68.8 243.8,66.2 246.4,63.6 248.9,61.1 251.5,58.5 254.1,55.9 256.7,53.3 259.3,50.7 261.9,48.1 264.5,45.5 267.1,42.9 269.6,40.4 272.2,37.8 274.8,35.2 277.4,32.6 280.0,30.0" fill="none" stroke="var(--accent-hot)" stroke-width="2.5"/><text class="lbl" x="300" y="70" fill="var(--accent-hot)">identity: s = r</text><text class="lbl" x="300" y="88">ไม่เปลี่ยน</text></g><g class="fig-step s1"><polyline points="60.0,30.0 62.6,32.6 65.2,35.2 67.8,37.8 70.4,40.4 72.9,42.9 75.5,45.5 78.1,48.1 80.7,50.7 83.3,53.3 85.9,55.9 88.5,58.5 91.1,61.1 93.6,63.6 96.2,66.2 98.8,68.8 101.4,71.4 104.0,74.0 106.6,76.6 109.2,79.2 111.8,81.8 114.4,84.4 116.9,86.9 119.5,89.5 122.1,92.1 124.7,94.7 127.3,97.3 129.9,99.9 132.5,102.5 135.1,105.1 137.6,107.6 140.2,110.2 142.8,112.8 145.4,115.4 148.0,118.0 150.6,120.6 153.2,123.2 155.8,125.8 158.4,128.4 160.9,130.9 163.5,133.5 166.1,136.1 168.7,138.7 171.3,141.3 173.9,143.9 176.5,146.5 179.1,149.1 181.6,151.6 184.2,154.2 186.8,156.8 189.4,159.4 192.0,162.0 194.6,164.6 197.2,167.2 199.8,169.8 202.4,172.4 204.9,174.9 207.5,177.5 210.1,180.1 212.7,182.7 215.3,185.3 217.9,187.9 220.5,190.5 223.1,193.1 225.6,195.6 228.2,198.2 230.8,200.8 233.4,203.4 236.0,206.0 238.6,208.6 241.2,211.2 243.8,213.8 246.4,216.4 248.9,218.9 251.5,221.5 254.1,224.1 256.7,226.7 259.3,229.3 261.9,231.9 264.5,234.5 267.1,237.1 269.6,239.6 272.2,242.2 274.8,244.8 277.4,247.4 280.0,250.0" fill="none" stroke="var(--accent-hot)" stroke-width="2.5"/><text class="lbl" x="300" y="70" fill="var(--accent-hot)">negative: s = 255 − r</text><text class="lbl" x="300" y="88">มืดเป็นสว่าง สว่างเป็นมืด</text></g><g class="fig-step s2"><polyline points="60.0,250.0 62.6,226.1 65.2,216.3 67.8,208.7 70.4,202.3 72.9,196.6 75.5,191.5 78.1,186.9 80.7,182.5 83.3,178.4 85.9,174.5 88.5,170.9 91.1,167.3 93.6,164.0 96.2,160.7 98.8,157.6 101.4,154.6 104.0,151.6 106.6,148.8 109.2,146.0 111.8,143.3 114.4,140.6 116.9,138.1 119.5,135.6 122.1,133.1 124.7,130.7 127.3,128.3 129.9,126.0 132.5,123.7 135.1,121.5 137.6,119.3 140.2,117.1 142.8,115.0 145.4,112.9 148.0,110.9 150.6,108.8 153.2,106.8 155.8,104.9 158.4,102.9 160.9,101.0 163.5,99.1 166.1,97.2 168.7,95.4 171.3,93.5 173.9,91.7 176.5,89.9 179.1,88.2 181.6,86.4 184.2,84.7 186.8,83.0 189.4,81.3 192.0,79.6 194.6,77.9 197.2,76.3 199.8,74.6 202.4,73.0 204.9,71.4 207.5,69.8 210.1,68.3 212.7,66.7 215.3,65.2 217.9,63.6 220.5,62.1 223.1,60.6 225.6,59.1 228.2,57.6 230.8,56.1 233.4,54.7 236.0,53.2 238.6,51.8 241.2,50.4 243.8,48.9 246.4,47.5 248.9,46.1 251.5,44.7 254.1,43.3 256.7,42.0 259.3,40.6 261.9,39.3 264.5,37.9 267.1,36.6 269.6,35.2 272.2,33.9 274.8,32.6 277.4,31.3 280.0,30.0" fill="none" stroke="var(--accent-hot)" stroke-width="2.5"/><text class="lbl" x="300" y="70" fill="var(--accent-hot)">gamma 0.5</text><text class="lbl" x="300" y="88">โค้งเหนือทแยง = สว่างขึ้น</text></g><g class="fig-step s3"><polyline points="60.0,250.0 62.6,250.0 65.2,249.9 67.8,249.7 70.4,249.5 72.9,249.2 75.5,248.9 78.1,248.5 80.7,248.1 83.3,247.5 85.9,247.0 88.5,246.3 91.1,245.6 93.6,244.9 96.2,244.0 98.8,243.1 101.4,242.2 104.0,241.2 106.6,240.1 109.2,239.0 111.8,237.8 114.4,236.6 116.9,235.3 119.5,233.9 122.1,232.5 124.7,231.0 127.3,229.4 129.9,227.8 132.5,226.1 135.1,224.4 137.6,222.6 140.2,220.7 142.8,218.8 145.4,216.8 148.0,214.8 150.6,212.7 153.2,210.5 155.8,208.3 158.4,206.0 160.9,203.7 163.5,201.3 166.1,198.8 168.7,196.3 171.3,193.7 173.9,191.0 176.5,188.3 179.1,185.6 181.6,182.7 184.2,179.8 186.8,176.9 189.4,173.9 192.0,170.8 194.6,167.7 197.2,164.5 199.8,161.2 202.4,157.9 204.9,154.5 207.5,151.1 210.1,147.6 212.7,144.0 215.3,140.4 217.9,136.7 220.5,133.0 223.1,129.1 225.6,125.3 228.2,121.3 230.8,117.4 233.4,113.3 236.0,109.2 238.6,105.0 241.2,100.8 243.8,96.5 246.4,92.1 248.9,87.7 251.5,83.3 254.1,78.7 256.7,74.1 259.3,69.5 261.9,64.7 264.5,60.0 267.1,55.1 269.6,50.2 272.2,45.3 274.8,40.2 277.4,35.1 280.0,30.0" fill="none" stroke="var(--accent-hot)" stroke-width="2.5"/><text class="lbl" x="300" y="70" fill="var(--accent-hot)">gamma 2</text><text class="lbl" x="300" y="88">โค้งใต้ทแยง = มืดลง</text></g><g class="fig-step s4"><polyline points="60.0,250.0 62.6,250.0 65.2,250.0 67.8,250.0 70.4,250.0 72.9,250.0 75.5,250.0 78.1,250.0 80.7,250.0 83.3,250.0 85.9,250.0 88.5,250.0 91.1,250.0 93.6,250.0 96.2,244.8 98.8,237.1 101.4,229.3 104.0,221.5 106.6,213.8 109.2,206.0 111.8,198.2 114.4,190.5 116.9,182.7 119.5,174.9 122.1,167.2 124.7,159.4 127.3,151.6 129.9,143.9 132.5,136.1 135.1,128.4 137.6,120.6 140.2,112.8 142.8,105.1 145.4,97.3 148.0,89.5 150.6,81.8 153.2,74.0 155.8,66.2 158.4,58.5 160.9,50.7 163.5,42.9 166.1,35.2 168.7,30.0 171.3,30.0 173.9,30.0 176.5,30.0 179.1,30.0 181.6,30.0 184.2,30.0 186.8,30.0 189.4,30.0 192.0,30.0 194.6,30.0 197.2,30.0 199.8,30.0 202.4,30.0 204.9,30.0 207.5,30.0 210.1,30.0 212.7,30.0 215.3,30.0 217.9,30.0 220.5,30.0 223.1,30.0 225.6,30.0 228.2,30.0 230.8,30.0 233.4,30.0 236.0,30.0 238.6,30.0 241.2,30.0 243.8,30.0 246.4,30.0 248.9,30.0 251.5,30.0 254.1,30.0 256.7,30.0 259.3,30.0 261.9,30.0 264.5,30.0 267.1,30.0 269.6,30.0 272.2,30.0 274.8,30.0 277.4,30.0 280.0,30.0" fill="none" stroke="var(--accent-hot)" stroke-width="2.5"/><text class="lbl" x="300" y="70" fill="var(--accent-hot)">stretch 40..125: s = (r − 40) × 3</text><text class="lbl" x="300" y="88">ช่วงแคบถูกยืดจนเต็ม 0..255</text></g></svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="4" step="1" value="0" aria-label="เลื่อนดูกราฟแต่ละแบบ">
+      <span class="fig-ctl-label"><span class="fig-step s0">identity</span><span class="fig-step s1">negative</span><span class="fig-step s2">gamma 0.5</span><span class="fig-step s3">gamma 2</span><span class="fig-step s4">stretching</span></span>
+    </label>
+    <figcaption><b>เลื่อนดูกราฟ 5 แบบ</b> — ดูว่าเส้นอยู่เหนือหรือใต้เส้นประ แล้วจะบอกได้ทันทีว่าภาพสว่างขึ้นหรือมืดลง</figcaption>
+  </figure>
+
+  <h3>การยืด contrast (Contrast stretching)</h3>
+  <p>คือการยืดช่วงค่าที่ภาพใช้จริง [min, max] ให้เต็มช่วง [0, 255]</p>
+  <div class="note">
+    <b>สูตร</b> s = <span class="frac"><span>(r − min) × 255</span><span>max − min</span></span><br>
+    ภาพ D มี min = 40 และ max = 125 จึงได้ <span class="frac"><span>255</span><span>85</span></span> = 3 และสูตรกลายเป็น s = (r − 40) × 3 เช่น r = 70 จะได้ 30 × 3 = <b>90</b>
+  </div>
+
+  <h3>การแก้แกมมา (Gamma correction)</h3>
+  <p>ใช้สูตร s = 255 × (<span class="frac"><span>r</span><span>255</span></span>)<sup>γ</sup> ซึ่งปรับส่วนมืดกับส่วนสว่างไม่เท่ากัน และไม่ทำให้ค่าเกิน 255</p>
+  <table>
+    <tr><th>γ</th><th>ผล</th><th>ตัวอย่าง</th></tr>
+    <tr><td>γ &lt; 1</td><td><b>สว่างขึ้น</b> โดยดึงส่วนมืดขึ้นมาก</td><td>r = 64 และ γ = 0.5: <span class="frac"><span>64</span><span>255</span></span> ≈ 0.25, √0.25 = 0.5, คูณ 255 ได้ประมาณ <b>128</b></td></tr>
+    <tr><td>γ = 1</td><td>ไม่เปลี่ยน</td><td>r = 128 ยังเป็น 128</td></tr>
+    <tr><td>γ &gt; 1</td><td><b>มืดลง</b> โดยกดส่วนกลางลง</td><td>r = 128 และ γ = 2: <span class="frac"><span>128</span><span>255</span></span> ≈ 0.5, 0.5² = 0.25, คูณ 255 ได้ประมาณ <b>64</b></td></tr>
+  </table>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    จำกลับด้าน คิดว่า γ ยิ่งมากภาพยิ่งสว่าง ให้นึกว่าเลขระหว่าง 0 ถึง 1 เมื่อยกกำลังมากกว่า 1 จะ<b>เล็กลง</b> (0.5² = 0.25) และเมื่อยกกำลังน้อยกว่า 1 จะ<b>ใหญ่ขึ้น</b> (√0.25 = 0.5) ส่วนค่า 0 กับ 255 จะไม่เปลี่ยนเลย
+  </div>
+
+  <div class="viz" data-viz="histlab" data-photos="hubble,rocket,chelsea,camera,bright" data-op="gamma">
+    <h4>ดูภาพ histogram และกราฟไปพร้อมกัน</h4>
+    <p>เลือกภาพและการแปลง แล้วเลื่อนค่า สังเกตว่ากราฟ transformation function เปลี่ยนรูปอย่างไร histogram เลื่อนไปทางไหน และมี pixel ถูกตัดไปติด 0 หรือ 255 กี่จุด ลองใช้ log กับภาพ Hubble และ stretch กับภาพแมว</p>
+  </div>
+
+  <div class="quiz check">
+    <div class="q" data-n="C1">ภาพถ่ายย้อนแสงที่ใบหน้าคนมืดมาก ควรใช้ gamma แบบไหน?</div>
+    <button class="choice" data-correct>γ = 0.5</button>
+    <button class="choice">γ = 1</button>
+    <button class="choice">γ = 2</button>
+    <div class="explain">γ &lt; 1 ทำให้เส้นกราฟอยู่เหนือเส้นทแยงและดึงส่วนมืดขึ้นมากที่สุด γ = 1 คือไม่เปลี่ยนอะไร ส่วน γ = 2 จะทำให้มืดลงอีกจนใบหน้ายิ่งดำ</div>
+  </div>
+
+  <h2>2.4 Histogram</h2>
+
+  <p><b>Histogram</b> คือกราฟแท่งที่บอกว่าแต่ละค่าตั้งแต่ 0 ถึง 255 มี pixel อยู่กี่จุด โดยแกนนอนคือค่าความสว่าง และแกนตั้งคือจำนวน pixel</p>
+
+  <div class="note">
+    <b>เปรียบเทียบกับกราฟคะแนนสอบของทั้งห้อง</b><br>
+    ดูกราฟแล้วรู้ว่าห้องนี้มีคนได้คะแนนต่ำเยอะ หรือคะแนนกระจุกอยู่ตรงกลาง แต่ไม่รู้ว่าใครนั่งตรงไหน histogram ก็เช่นกัน มันบอกแค่ว่ามีค่าอะไรอยู่กี่จุด แต่<b>ไม่บอกตำแหน่ง</b>
+  </div>
+
+  <figure class="fig">
+    <svg viewBox="0 0 475 150" role="img" aria-label="histogram ของภาพมืด สว่าง contrast ต่ำ และ contrast สูง"><rect x="15.0" y="63.5" width="2.7" height="46.5" fill="var(--accent)"/><rect x="18.1" y="71.1" width="2.7" height="38.9" fill="var(--accent)"/><rect x="21.2" y="53.2" width="2.7" height="56.8" fill="var(--accent)"/><rect x="24.4" y="64.1" width="2.7" height="45.9" fill="var(--accent)"/><rect x="27.5" y="30.0" width="2.7" height="80.0" fill="var(--accent)"/><rect x="30.6" y="30.9" width="2.7" height="79.1" fill="var(--accent)"/><rect x="33.8" y="66.7" width="2.7" height="43.3" fill="var(--accent)"/><rect x="36.9" y="96.6" width="2.7" height="13.4" fill="var(--accent)"/><rect x="40.0" y="108.6" width="2.7" height="1.4" fill="var(--accent)"/><rect x="43.1" y="109.5" width="2.7" height="0.5" fill="var(--accent)"/><rect x="46.2" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="49.4" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="52.5" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="55.6" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="58.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="61.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="65.0" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="68.1" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="71.2" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="74.4" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="77.5" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="80.6" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="83.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="86.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="90.0" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="93.1" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="96.2" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="99.4" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="102.5" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="105.6" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="108.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="111.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><line x1="15" y1="110" x2="115" y2="110" stroke="var(--ink-soft)"/><text class="lbl" x="15" y="122">0</text><text class="lbl" x="115" y="122" text-anchor="end">255</text><text class="lbl" x="65" y="18" text-anchor="middle" fill="var(--accent-hot)">มืด</text><text class="lbl" x="65" y="138" text-anchor="middle">กองอยู่ซ้าย (mean 31)</text><rect x="130.0" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="133.1" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="136.2" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="139.4" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="142.5" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="145.6" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="148.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="151.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="155.0" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="158.1" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="161.2" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="164.4" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="167.5" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="170.6" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="173.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="176.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="180.0" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="183.1" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="186.2" y="105.0" width="2.7" height="5.0" fill="var(--accent)"/><rect x="189.4" y="69.5" width="2.7" height="40.5" fill="var(--accent)"/><rect x="192.5" y="79.7" width="2.7" height="30.3" fill="var(--accent)"/><rect x="195.6" y="66.6" width="2.7" height="43.4" fill="var(--accent)"/><rect x="198.8" y="71.1" width="2.7" height="38.9" fill="var(--accent)"/><rect x="201.9" y="65.9" width="2.7" height="44.1" fill="var(--accent)"/><rect x="205.0" y="30.0" width="2.7" height="80.0" fill="var(--accent)"/><rect x="208.1" y="63.2" width="2.7" height="46.8" fill="var(--accent)"/><rect x="211.2" y="81.4" width="2.7" height="28.6" fill="var(--accent)"/><rect x="214.4" y="101.5" width="2.7" height="8.5" fill="var(--accent)"/><rect x="217.5" y="109.1" width="2.7" height="0.9" fill="var(--accent)"/><rect x="220.6" y="109.6" width="2.7" height="0.4" fill="var(--accent)"/><rect x="223.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="226.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><line x1="130" y1="110" x2="230" y2="110" stroke="var(--ink-soft)"/><text class="lbl" x="130" y="122">0</text><text class="lbl" x="230" y="122" text-anchor="end">255</text><text class="lbl" x="180" y="18" text-anchor="middle" fill="var(--accent-hot)">สว่าง</text><text class="lbl" x="180" y="138" text-anchor="middle">กองอยู่ขวา (mean 185)</text><rect x="245.0" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="248.1" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="251.2" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="254.4" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="257.5" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="260.6" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="263.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="266.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="270.0" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="273.1" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="276.2" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="279.4" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="282.5" y="84.3" width="2.7" height="25.7" fill="var(--accent)"/><rect x="285.6" y="69.2" width="2.7" height="40.8" fill="var(--accent)"/><rect x="288.8" y="53.3" width="2.7" height="56.7" fill="var(--accent)"/><rect x="291.9" y="43.3" width="2.7" height="66.7" fill="var(--accent)"/><rect x="295.0" y="30.0" width="2.7" height="80.0" fill="var(--accent)"/><rect x="298.1" y="79.8" width="2.7" height="30.2" fill="var(--accent)"/><rect x="301.2" y="107.0" width="2.7" height="3.0" fill="var(--accent)"/><rect x="304.4" y="109.7" width="2.7" height="0.3" fill="var(--accent)"/><rect x="307.5" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="310.6" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="313.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="316.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="320.0" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="323.1" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="326.2" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="329.4" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="332.5" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="335.6" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="338.8" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><rect x="341.9" y="110.0" width="2.7" height="0.0" fill="var(--accent)"/><line x1="245" y1="110" x2="345" y2="110" stroke="var(--ink-soft)"/><text class="lbl" x="245" y="122">0</text><text class="lbl" x="345" y="122" text-anchor="end">255</text><text class="lbl" x="295" y="18" text-anchor="middle" fill="var(--accent-hot)">contrast ต่ำ</text><text class="lbl" x="295" y="138" text-anchor="middle">กองแคบ (mean 122)</text><rect x="360.0" y="30.0" width="2.7" height="80.0" fill="var(--accent)"/><rect x="363.1" y="103.2" width="2.7" height="6.8" fill="var(--accent)"/><rect x="366.2" y="104.7" width="2.7" height="5.3" fill="var(--accent)"/><rect x="369.4" y="102.5" width="2.7" height="7.5" fill="var(--accent)"/><rect x="372.5" y="103.8" width="2.7" height="6.2" fill="var(--accent)"/><rect x="375.6" y="100.8" width="2.7" height="9.2" fill="var(--accent)"/><rect x="378.8" y="98.8" width="2.7" height="11.2" fill="var(--accent)"/><rect x="381.9" y="100.0" width="2.7" height="10.0" fill="var(--accent)"/><rect x="385.0" y="96.4" width="2.7" height="13.6" fill="var(--accent)"/><rect x="388.1" y="96.7" width="2.7" height="13.3" fill="var(--accent)"/><rect x="391.2" y="101.3" width="2.7" height="8.7" fill="var(--accent)"/><rect x="394.4" y="100.1" width="2.7" height="9.9" fill="var(--accent)"/><rect x="397.5" y="100.5" width="2.7" height="9.5" fill="var(--accent)"/><rect x="400.6" y="102.9" width="2.7" height="7.1" fill="var(--accent)"/><rect x="403.8" y="100.7" width="2.7" height="9.3" fill="var(--accent)"/><rect x="406.9" y="103.3" width="2.7" height="6.7" fill="var(--accent)"/><rect x="410.0" y="100.7" width="2.7" height="9.3" fill="var(--accent)"/><rect x="413.1" y="99.8" width="2.7" height="10.2" fill="var(--accent)"/><rect x="416.2" y="100.8" width="2.7" height="9.2" fill="var(--accent)"/><rect x="419.4" y="95.4" width="2.7" height="14.6" fill="var(--accent)"/><rect x="422.5" y="93.2" width="2.7" height="16.8" fill="var(--accent)"/><rect x="425.6" y="93.7" width="2.7" height="16.3" fill="var(--accent)"/><rect x="428.8" y="87.6" width="2.7" height="22.4" fill="var(--accent)"/><rect x="431.9" y="87.6" width="2.7" height="22.4" fill="var(--accent)"/><rect x="435.0" y="94.2" width="2.7" height="15.8" fill="var(--accent)"/><rect x="438.1" y="90.8" width="2.7" height="19.2" fill="var(--accent)"/><rect x="441.2" y="97.9" width="2.7" height="12.1" fill="var(--accent)"/><rect x="444.4" y="96.8" width="2.7" height="13.2" fill="var(--accent)"/><rect x="447.5" y="98.7" width="2.7" height="11.3" fill="var(--accent)"/><rect x="450.6" y="101.5" width="2.7" height="8.5" fill="var(--accent)"/><rect x="453.8" y="99.2" width="2.7" height="10.8" fill="var(--accent)"/><rect x="456.9" y="54.0" width="2.7" height="56.0" fill="var(--accent)"/><line x1="360" y1="110" x2="460" y2="110" stroke="var(--ink-soft)"/><text class="lbl" x="360" y="122">0</text><text class="lbl" x="460" y="122" text-anchor="end">255</text><text class="lbl" x="410" y="18" text-anchor="middle" fill="var(--accent-hot)">contrast สูง</text><text class="lbl" x="410" y="138" text-anchor="middle">กระจายถึงสองปลาย (mean 131)</text></svg>
+    <figcaption><b>histogram ของภาพผลไม้ภาพเดียวกันใน 4 แบบ</b> — สังเกตว่าแท่งกองอยู่ตรงไหนและกว้างแค่ไหน (คำนวณจากภาพจริงในแล็บส่วนที่ 4)</figcaption>
+  </figure>
+
+  <table>
+    <tr><th>histogram</th><th>ภาพเป็นแบบไหน</th><th>แก้ด้วย</th></tr>
+    <tr><td>กองอยู่ทางซ้าย</td><td>มืด</td><td>gamma &lt; 1 หรือ equalize</td></tr>
+    <tr><td>กองอยู่ทางขวา</td><td>สว่าง (อาจสว่างเกิน)</td><td>gamma &gt; 1</td></tr>
+    <tr><td>กองแคบอยู่ตรงกลาง</td><td>contrast ต่ำ ภาพดูซีดและเทา</td><td>stretching หรือ equalize</td></tr>
+    <tr><td>กระจายกว้างถึงสองปลาย</td><td>contrast สูง</td><td>ส่วนใหญ่ไม่ต้องแก้</td></tr>
+  </table>
+
+  <div class="viz" data-viz="histmatch" data-photos="camera,chelsea,hubble,bright">
+    <h4>เกม: จับคู่ภาพจริงกับ histogram</h4>
+    <p>มีภาพ 4 ภาพและ histogram 4 อัน ซึ่งจะสลับลำดับใหม่ทุกครั้งที่เปิดหน้า ให้เลือกหมายเลข histogram ให้ตรงกับแต่ละภาพ แล้วกดตรวจคำตอบ</p>
+  </div>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    คิดว่าถ้า histogram เหมือนกัน ภาพก็ต้องเหมือนกัน ที่จริงแล้วถ้าสลับตำแหน่ง pixel ทั้งภาพแบบสุ่ม histogram จะยังเท่าเดิมทุกแท่ง แต่ภาพจะกลายเป็นจุดมั่ว ๆ
+  </div>
+
+  <div class="quiz check">
+    <div class="q" data-n="C2">histogram มีแท่งเฉพาะช่วง 100 ถึง 140 นอกนั้นเป็นศูนย์ทั้งหมด ภาพนี้เป็นแบบไหน?</div>
+    <button class="choice">มืดมาก</button>
+    <button class="choice" data-correct>contrast ต่ำ</button>
+    <button class="choice">contrast สูง</button>
+    <div class="explain">ทุก pixel อยู่ในช่วงแคบเพียง 40 ระดับตรงกลาง ภาพจึงดูเทาซีด ถ้าภาพมืดมาก histogram จะกองอยู่ใกล้ 0 และถ้า contrast สูง histogram ต้องกระจายกว้างถึงสองปลาย</div>
+  </div>
+
+  <h2>2.5 Histogram equalization</h2>
+
+  <p><b>Histogram equalization</b> คือการกระจายค่าให้ใช้ช่วง 0 ถึง 255 ได้อย่างคุ้มค่า ค่าที่มี pixel มากจะได้พื้นที่กว้าง ส่วนค่าที่มี pixel น้อยจะถูกบีบให้แคบลง</p>
+  <p>ทำได้ใน 4 ขั้น คือ histogram, PDF, CDF แล้วจึงคำนวณค่าใหม่</p>
+
+  <table>
+    <tr><th>ขั้น</th><th>ความหมาย</th></tr>
+    <tr><td>1. histogram</td><td>นับจำนวน pixel ของแต่ละค่า</td></tr>
+    <tr><td>2. PDF</td><td>หาสัดส่วนโดยนำจำนวนหารด้วยจำนวน pixel ทั้งหมด (N)</td></tr>
+    <tr><td>3. CDF</td><td>บวกสะสมจากค่าที่มืดที่สุดไปถึงค่าที่สว่างที่สุด ค่าสุดท้ายจะเท่ากับ N (หรือเท่ากับ 1 ถ้าใช้ PDF)</td></tr>
+    <tr><td>4. ค่าใหม่</td><td>round(<span class="frac"><span>CDF − CDF<sub>min</sub></span><span>N − CDF<sub>min</sub></span></span> × 255)</td></tr>
+  </table>
+
+  <p>ลองทำกับภาพ D ซึ่งมี N = 16 ค่า CDF<sub>min</sub> คือ CDF ของค่าที่มืดที่สุด ซึ่งเท่ากับ 1 ตัวหารจึงเป็น 16 − 1 = 15 และ <span class="frac"><span>255</span><span>15</span></span> = 17 ค่าใหม่จึงเท่ากับ (CDF − 1) × 17 ซึ่งเป็นจำนวนเต็มทุกช่อง</p>
+
+  <table>
+    <tr><th>ค่าเดิม r</th><th>จำนวน</th><th>PDF</th><th>CDF</th><th>(CDF − 1) × 17</th></tr>
+    <tr><td>40</td><td>1</td><td>0.0625</td><td>1</td><td><b>0</b></td></tr>
+    <tr><td>50</td><td>5</td><td>0.3125</td><td>6</td><td><b>85</b></td></tr>
+    <tr><td>70</td><td>6</td><td>0.375</td><td>12</td><td><b>187</b></td></tr>
+    <tr><td>100</td><td>3</td><td>0.1875</td><td>15</td><td><b>238</b></td></tr>
+    <tr><td>125</td><td>1</td><td>0.0625</td><td>16</td><td><b>255</b></td></tr>
+  </table>
+
+  <figure class="fig" data-step="0">
+    <svg viewBox="0 0 470 200" role="img" aria-label="ภาพ D ก่อนและหลัง equalize พร้อม histogram">
+<line x1="220" y1="150" x2="450" y2="150" stroke="var(--ink-soft)"/><g class="fig-step s0"><rect x="30" y="30" width="40" height="40" fill="rgb(40,40,40)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="54.0" fill="#fff">40</text>
+<rect x="70" y="30" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="54.0" fill="#fff">50</text>
+<rect x="110" y="30" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="54.0" fill="#fff">50</text>
+<rect x="150" y="30" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="54.0" fill="#fff">50</text>
+<rect x="30" y="70" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="94.0" fill="#fff">50</text>
+<rect x="70" y="70" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="94.0" fill="#fff">70</text>
+<rect x="110" y="70" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="94.0" fill="#fff">70</text>
+<rect x="150" y="70" width="40" height="40" fill="rgb(50,50,50)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="94.0" fill="#fff">50</text>
+<rect x="30" y="110" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="134.0" fill="#fff">70</text>
+<rect x="70" y="110" width="40" height="40" fill="rgb(100,100,100)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="134.0" fill="#fff">100</text>
+<rect x="110" y="110" width="40" height="40" fill="rgb(100,100,100)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="134.0" fill="#fff">100</text>
+<rect x="150" y="110" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="134.0" fill="#fff">70</text>
+<rect x="30" y="150" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="174.0" fill="#fff">70</text>
+<rect x="70" y="150" width="40" height="40" fill="rgb(100,100,100)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="174.0" fill="#fff">100</text>
+<rect x="110" y="150" width="40" height="40" fill="rgb(125,125,125)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="174.0" fill="#fff">125</text>
+<rect x="150" y="150" width="40" height="40" fill="rgb(70,70,70)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="174.0" fill="#fff">70</text>
+<text class="lbl" x="50.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="90.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="130.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="170.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="22" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="22" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="22" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="22" y="173.0" text-anchor="end">3</text><rect x="253.1" y="133.3" width="6" height="16.7" fill="var(--accent)"/><text class="lbl" x="256.1" y="129.3" text-anchor="middle">1</text><rect x="262.1" y="66.7" width="6" height="83.3" fill="var(--accent)"/><text class="lbl" x="265.1" y="62.7" text-anchor="middle">5</text><rect x="280.1" y="50.0" width="6" height="100.0" fill="var(--accent)"/><text class="lbl" x="283.1" y="46.0" text-anchor="middle">6</text><rect x="307.2" y="100.0" width="6" height="50.0" fill="var(--accent)"/><text class="lbl" x="310.2" y="96.0" text-anchor="middle">3</text><rect x="329.7" y="133.3" width="6" height="16.7" fill="var(--accent)"/><text class="lbl" x="332.7" y="129.3" text-anchor="middle">1</text><text class="lbl" x="256.1" y="164" text-anchor="middle">40</text><text class="lbl" x="265.1" y="176" text-anchor="middle">50</text><text class="lbl" x="283.1" y="164" text-anchor="middle">70</text><text class="lbl" x="310.2" y="176" text-anchor="middle">100</text><text class="lbl" x="332.7" y="164" text-anchor="middle">125</text><text class="lbl" x="220" y="30" fill="var(--accent-hot)">D เดิม ช่วง 40..125 (mean 70.94)</text></g><g class="fig-step s1"><rect x="30" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="54.0" fill="#fff">0</text>
+<rect x="70" y="30" width="40" height="40" fill="rgb(85,85,85)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="54.0" fill="#fff">85</text>
+<rect x="110" y="30" width="40" height="40" fill="rgb(85,85,85)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="54.0" fill="#fff">85</text>
+<rect x="150" y="30" width="40" height="40" fill="rgb(85,85,85)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="54.0" fill="#fff">85</text>
+<rect x="30" y="70" width="40" height="40" fill="rgb(85,85,85)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="94.0" fill="#fff">85</text>
+<rect x="70" y="70" width="40" height="40" fill="rgb(187,187,187)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="94.0" fill="#000">187</text>
+<rect x="110" y="70" width="40" height="40" fill="rgb(187,187,187)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="94.0" fill="#000">187</text>
+<rect x="150" y="70" width="40" height="40" fill="rgb(85,85,85)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="94.0" fill="#fff">85</text>
+<rect x="30" y="110" width="40" height="40" fill="rgb(187,187,187)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="134.0" fill="#000">187</text>
+<rect x="70" y="110" width="40" height="40" fill="rgb(238,238,238)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="134.0" fill="#000">238</text>
+<rect x="110" y="110" width="40" height="40" fill="rgb(238,238,238)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="134.0" fill="#000">238</text>
+<rect x="150" y="110" width="40" height="40" fill="rgb(187,187,187)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="134.0" fill="#000">187</text>
+<rect x="30" y="150" width="40" height="40" fill="rgb(187,187,187)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="174.0" fill="#000">187</text>
+<rect x="70" y="150" width="40" height="40" fill="rgb(238,238,238)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="174.0" fill="#000">238</text>
+<rect x="110" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="174.0" fill="#000">255</text>
+<rect x="150" y="150" width="40" height="40" fill="rgb(187,187,187)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="174.0" fill="#000">187</text>
+<text class="lbl" x="50.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="90.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="130.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="170.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="22" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="22" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="22" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="22" y="173.0" text-anchor="end">3</text><rect x="217.0" y="133.3" width="6" height="16.7" fill="var(--accent)"/><text class="lbl" x="220.0" y="129.3" text-anchor="middle">1</text><rect x="293.7" y="66.7" width="6" height="83.3" fill="var(--accent)"/><text class="lbl" x="296.7" y="62.7" text-anchor="middle">5</text><rect x="385.7" y="50.0" width="6" height="100.0" fill="var(--accent)"/><text class="lbl" x="388.7" y="46.0" text-anchor="middle">6</text><rect x="431.7" y="100.0" width="6" height="50.0" fill="var(--accent)"/><text class="lbl" x="434.7" y="96.0" text-anchor="middle">3</text><rect x="447.0" y="133.3" width="6" height="16.7" fill="var(--accent)"/><text class="lbl" x="450.0" y="129.3" text-anchor="middle">1</text><text class="lbl" x="220.0" y="164" text-anchor="middle">0</text><text class="lbl" x="296.7" y="176" text-anchor="middle">85</text><text class="lbl" x="388.7" y="164" text-anchor="middle">187</text><text class="lbl" x="434.7" y="176" text-anchor="middle">238</text><text class="lbl" x="450.0" y="164" text-anchor="middle">255</text><text class="lbl" x="220" y="30" fill="var(--accent-hot)">equalize (mean 157.25)</text></g><g class="fig-step s2"><rect x="30" y="30" width="40" height="40" fill="rgb(0,0,0)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="54.0" fill="#fff">0</text>
+<rect x="70" y="30" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="54.0" fill="#fff">30</text>
+<rect x="110" y="30" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="54.0" fill="#fff">30</text>
+<rect x="150" y="30" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="54.0" fill="#fff">30</text>
+<rect x="30" y="70" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="94.0" fill="#fff">30</text>
+<rect x="70" y="70" width="40" height="40" fill="rgb(90,90,90)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="94.0" fill="#fff">90</text>
+<rect x="110" y="70" width="40" height="40" fill="rgb(90,90,90)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="94.0" fill="#fff">90</text>
+<rect x="150" y="70" width="40" height="40" fill="rgb(30,30,30)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="94.0" fill="#fff">30</text>
+<rect x="30" y="110" width="40" height="40" fill="rgb(90,90,90)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="134.0" fill="#fff">90</text>
+<rect x="70" y="110" width="40" height="40" fill="rgb(180,180,180)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="134.0" fill="#000">180</text>
+<rect x="110" y="110" width="40" height="40" fill="rgb(180,180,180)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="134.0" fill="#000">180</text>
+<rect x="150" y="110" width="40" height="40" fill="rgb(90,90,90)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="134.0" fill="#fff">90</text>
+<rect x="30" y="150" width="40" height="40" fill="rgb(90,90,90)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="50.0" y="174.0" fill="#fff">90</text>
+<rect x="70" y="150" width="40" height="40" fill="rgb(180,180,180)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="90.0" y="174.0" fill="#000">180</text>
+<rect x="110" y="150" width="40" height="40" fill="rgb(255,255,255)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="130.0" y="174.0" fill="#000">255</text>
+<rect x="150" y="150" width="40" height="40" fill="rgb(90,90,90)" stroke="var(--rule-2)" stroke-width="1"/>
+<text class="num" x="170.0" y="174.0" fill="#fff">90</text>
+<text class="lbl" x="50.0" y="24" text-anchor="middle">0</text>
+<text class="lbl" x="90.0" y="24" text-anchor="middle">1</text>
+<text class="lbl" x="130.0" y="24" text-anchor="middle">2</text>
+<text class="lbl" x="170.0" y="24" text-anchor="middle">3</text>
+<text class="lbl" x="22" y="53.0" text-anchor="end">0</text>
+<text class="lbl" x="22" y="93.0" text-anchor="end">1</text>
+<text class="lbl" x="22" y="133.0" text-anchor="end">2</text>
+<text class="lbl" x="22" y="173.0" text-anchor="end">3</text><rect x="217.0" y="133.3" width="6" height="16.7" fill="var(--accent)"/><text class="lbl" x="220.0" y="129.3" text-anchor="middle">1</text><rect x="244.1" y="66.7" width="6" height="83.3" fill="var(--accent)"/><text class="lbl" x="247.1" y="62.7" text-anchor="middle">5</text><rect x="298.2" y="50.0" width="6" height="100.0" fill="var(--accent)"/><text class="lbl" x="301.2" y="46.0" text-anchor="middle">6</text><rect x="379.4" y="100.0" width="6" height="50.0" fill="var(--accent)"/><text class="lbl" x="382.4" y="96.0" text-anchor="middle">3</text><rect x="447.0" y="133.3" width="6" height="16.7" fill="var(--accent)"/><text class="lbl" x="450.0" y="129.3" text-anchor="middle">1</text><text class="lbl" x="220.0" y="164" text-anchor="middle">0</text><text class="lbl" x="247.1" y="176" text-anchor="middle">30</text><text class="lbl" x="301.2" y="164" text-anchor="middle">90</text><text class="lbl" x="382.4" y="176" text-anchor="middle">180</text><text class="lbl" x="450.0" y="164" text-anchor="middle">255</text><text class="lbl" x="220" y="30" fill="var(--accent-hot)">stretch (mean 92.81)</text></g></svg>
+    <label class="fig-ctl">
+      <input type="range" min="0" max="2" step="1" value="0" aria-label="เลื่อนดู D เดิม equalize และ stretch">
+      <span class="fig-ctl-label"><span class="fig-step s0">D เดิม</span><span class="fig-step s1">equalize</span><span class="fig-step s2">stretch</span></span>
+    </label>
+    <figcaption><b>ภาพ D ก่อนและหลัง</b> — equalize ทำให้ 50 และ 70 (ซึ่งมี pixel มาก) ห่างกันมาก ส่วน stretch ยืดทุกช่วงเท่ากัน แต่ทั้งสองวิธีได้ค่าเต็มช่วง 0 ถึง 255</figcaption>
+  </figure>
+
+  <div class="viz" data-viz="heqanim" data-photos="chelsea">
+    <h4>ดูทีละขั้น: Histogram equalization บนภาพจริง</h4>
+    <p>กด ▶ เพื่อดูทีละขั้น หรือ ▶▶ เพื่อเล่นทั้งหมด ภาพแมวนี้มี contrast ต่ำจริง (pixel 98% อยู่ในช่วง 29 ถึง 181) ดูการก่อตัวของ CDF แล้วดูแท่ง histogram ย้ายไปยังตำแหน่งใหม่</p>
+  </div>
+
+  <div class="warn">
+    <b>พลาดบ่อย</b><br>
+    คาดว่าหลัง equalize แล้ว histogram จะแบนเรียบ ที่จริงแล้ว pixel ที่มีค่าเดียวกันต้องได้ค่าใหม่เดียวกัน แท่งจึงย้ายที่ได้แต่แยกออกจากกันไม่ได้ ภาพ D มี 5 ค่า หลัง equalize ก็ยังคงมี 5 ค่า
+  </div>
+
+  <div class="note">
+    <b>[เสริม] สูตรในหนังสือ</b><br>
+    หนังสือหลายเล่มใช้สูตร round(<span class="frac"><span>255 × CDF</span><span>N</span></span>) โดยไม่ลบ CDF<sub>min</sub> ถ้าใช้กับภาพ D จะได้ 16, 96, 191, 239 และ 255 ค่าที่มืดที่สุดจึงไม่ถึง 0 วิชานี้ใช้สูตรแบบ OpenCV เพื่อให้ตรวจผลกับ <code>cv2.equalizeHist</code> ได้
+  </div>
+
+  <h2>2.6 CLAHE (เครื่องมือเสริม)</h2>
+
+  <p>การ equalize ทั้งภาพใช้ตารางแปลงเพียงตารางเดียว ถ้าภาพมืดทางซ้ายแต่สว่างทางขวา ตารางเดียวจะแก้ได้ไม่ดีทั้งสองฝั่ง</p>
+  <p><b>CLAHE</b> (Contrast Limited Adaptive Histogram Equalization) แก้ปัญหานี้ด้วยสองวิธี</p>
+  <ul>
+    <li><b>Adaptive</b> แบ่งภาพเป็นช่อง ๆ (tile เช่น 8×8) แล้ว equalize ทีละช่อง ฝั่งที่มืดจึงได้ตารางแปลงของฝั่งมืดเอง</li>
+    <li><b>Contrast Limited</b> ตัดแท่งที่สูงเกิน <code>clipLimit</code> ออกก่อน เพื่อไม่ให้ noise ในบริเวณที่เรียบถูกขยายจนเห็นชัด</li>
+  </ul>
+
+<pre>clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+out = clahe.apply(gray)      <span class="out"># รับภาพเทา uint8 เท่านั้น</span></pre>
+
+  <div class="quiz check">
+    <div class="q" data-n="C3">ภาพเอกสารที่ถ่ายใต้โคมไฟ มุมหนึ่งสว่างแต่อีกมุมมืด ควรเลือกวิธีไหน?</div>
+    <button class="choice">equalizeHist ทั้งภาพ</button>
+    <button class="choice" data-correct>CLAHE</button>
+    <button class="choice">negative</button>
+    <div class="explain">เมื่อแสงไม่สม่ำเสมอ ต้องใช้ตารางแปลงที่ต่างกันในแต่ละบริเวณ ซึ่ง CLAHE ทำได้ ส่วน equalizeHist ใช้ตารางเดียวทั้งภาพ มุมที่มืดจึงยังมืดเมื่อเทียบกับมุมที่สว่าง และ negative แค่กลับค่า ไม่ได้แก้ปัญหาเรื่องแสง</div>
+  </div>
+
+  <h2>2.7 การใช้งานจริงในอุตสาหกรรม</h2>
+  <table>
+    <tr><th>งาน</th><th>ใช้เรื่องในคาบนี้อย่างไร</th></tr>
+    <tr><td>ภาพทางการแพทย์ (X-ray, จอประสาทตา)</td><td>ใช้ CLAHE เพิ่ม contrast เฉพาะบริเวณ เพื่อให้เห็นรายละเอียดที่ต่างกันเพียงเล็กน้อย</td></tr>
+    <tr><td>กล้องวงจรปิดตอนกลางคืน</td><td>ใช้ gamma &lt; 1 ดึงส่วนมืดขึ้นก่อนนำไปตรวจจับคนหรือรถ</td></tr>
+    <tr><td>ตรวจคุณภาพภาพก่อนเทรนโมเดล</td><td>ใช้ความสว่างเฉลี่ยและ histogram คัดภาพที่มืดเกินหรือสว่างเกินออก (จะใช้ในคาบที่ 6)</td></tr>
+  </table>
+
+  <h2>คำนวณด้วยมือ (20 นาที)</h2>
+  <p class="lead">ใช้แถว 3 ของภาพ P คือ [40, 130, 210, 250, 150, 50] และภาพ D แล้วตรวจคำตอบใน Colab ที่ส่วนที่ 13</p>
+
+  <div class="dl">
+    <a class="dl-btn file" href="files/ws2.pdf" download><b>ใบงานคำนวณด้วยมือ (PDF)</b><span>พิมพ์ไปทำในห้อง ใช้เวลาประมาณ 30 นาที</span></a>
+  </div>
+
+  <div class="lab">
+    <h4>ตัวอย่าง (ผู้สอนทำให้ดู) — histogram และ contrast stretching ของภาพ D</h4>
+    <p>ภาพ D = [[40, 50, 50, 50], [50, 70, 70, 50], [70, 100, 100, 70], [70, 100, 125, 70]] จงหา histogram แล้วยืด contrast ให้เต็มช่วง 0 ถึง 255</p>
+    <p><b>ขั้นที่ 1</b> นับจำนวน ได้ว่าค่า 40 มี 1 จุด 50 มี 5 จุด 70 มี 6 จุด 100 มี 3 จุด และ 125 มี 1 จุด รวมเป็น 16 จุดพอดี<br>
+    <b>ขั้นที่ 2</b> อ่านผล ทุกค่าอยู่ในช่วง 40 ถึง 125 ซึ่งใช้เพียงหนึ่งในสามของช่วงทั้งหมด ภาพจึงมืดและ contrast ต่ำ<br>
+    <b>ขั้นที่ 3</b> หาตัวคูณ ได้ <span class="frac"><span>255</span><span>125 − 40</span></span> = <span class="frac"><span>255</span><span>85</span></span> = 3<br>
+    <b>ขั้นที่ 4</b> แทนค่าในสูตร s = (r − 40) × 3 ได้ว่า 40 เป็น 0, 50 เป็น 30, 70 เป็น 90, 100 เป็น 180 และ 125 เป็น 255</p>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 1 (ง่าย) — Negative และ brightness</h4>
+    <p>ก. หา negative ของแถว 3 ในภาพ P<br>ข. เพิ่มความสว่าง +50 ให้แถว 3 ในภาพ P แล้ว clip ที่ 255</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <table>
+        <tr><th>r</th><td>40</td><td>130</td><td>210</td><td>250</td><td>150</td><td>50</td></tr>
+        <tr><th>255 − r</th><td>215</td><td>125</td><td>45</td><td>5</td><td>105</td><td>205</td></tr>
+        <tr><th>r + 50</th><td>90</td><td>180</td><td>260 → <b>255</b></td><td>300 → <b>255</b></td><td>200</td><td>100</td></tr>
+      </table>
+      <p>สังเกตว่า 210 กับ 250 กลายเป็น 255 เท่ากัน ความต่างระหว่างสองจุดนี้จึงหายไป</p>
+    </details>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 2 (กลาง) — Gamma สองจุด</h4>
+    <p>ใช้สูตร s = 255 × (<span class="frac"><span>r</span><span>255</span></span>)<sup>γ</sup> หาค่า s เมื่อ ก. r = 64 และ γ = 0.5 ข. r = 128 และ γ = 2 แล้วปัดเป็นจำนวนเต็ม</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p><b>ก.</b> <span class="frac"><span>64</span><span>255</span></span> = 0.2510 ถอดรากที่สองได้ 0.5010 คูณ 255 ได้ 127.75 ปัดเป็น <b>128</b> ภาพจึงสว่างขึ้นเท่าตัว<br>
+      <b>ข.</b> <span class="frac"><span>128</span><span>255</span></span> = 0.5020 ยกกำลังสองได้ 0.2520 คูณ 255 ได้ 64.25 ปัดเป็น <b>64</b> ภาพจึงมืดลงครึ่งหนึ่ง<br>
+      ถ้าไม่มีเครื่องคิดเลข ให้ปัด <span class="frac"><span>64</span><span>255</span></span> เป็น 0.25 และ <span class="frac"><span>128</span><span>255</span></span> เป็น 0.5 ก็จะได้คำตอบเดียวกัน</p>
+    </details>
+  </div>
+
+  <div class="lab">
+    <h4>ข้อ 3 (ยาก) — Histogram equalization ของภาพ D ทีละขั้น</h4>
+    <p>ใช้ histogram จากตัวอย่าง เติมตารางตามลำดับ จำนวน → PDF → CDF → ค่าใหม่ = round(<span class="frac"><span>CDF − CDF<sub>min</sub></span><span>N − CDF<sub>min</sub></span></span> × 255) แล้วเขียนภาพ D หลัง equalize</p>
+    <details><summary>▸ ดูเฉลย</summary>
+      <p>N = 16 และ CDF<sub>min</sub> = 1 (ค่า 40 มีเพียงจุดเดียว) ตัวหารจึงเป็น 15 และ <span class="frac"><span>255</span><span>15</span></span> = 17</p>
+      <table>
+        <tr><th>r</th><th>จำนวน</th><th>PDF</th><th>CDF</th><th>CDF − 1</th><th>× 17</th></tr>
+        <tr><td>40</td><td>1</td><td><span class="frac"><span>1</span><span>16</span></span></td><td>1</td><td>0</td><td><b>0</b></td></tr>
+        <tr><td>50</td><td>5</td><td><span class="frac"><span>5</span><span>16</span></span></td><td>6</td><td>5</td><td><b>85</b></td></tr>
+        <tr><td>70</td><td>6</td><td><span class="frac"><span>6</span><span>16</span></span></td><td>12</td><td>11</td><td><b>187</b></td></tr>
+        <tr><td>100</td><td>3</td><td><span class="frac"><span>3</span><span>16</span></span></td><td>15</td><td>14</td><td><b>238</b></td></tr>
+        <tr><td>125</td><td>1</td><td><span class="frac"><span>1</span><span>16</span></span></td><td>16</td><td>15</td><td><b>255</b></td></tr>
+      </table>
+      <p>ภาพ D หลัง equalize คือ [[0, 85, 85, 85], [85, 187, 187, 85], [187, 238, 238, 187], [187, 238, 255, 187]] ความสว่างเฉลี่ยเพิ่มจาก 70.94 เป็น 157.25<br>
+      เมื่อเทียบกับ stretch ที่ได้ 0, 30, 90, 180 และ 255 การ equalize ทำให้ 50 และ 70 ห่างกันถึง 102 เพราะสองค่านี้มี pixel รวมกันถึง 11 จาก 16 จุด</p>
+    </details>
+  </div>
+
+  <h2>แล็บ Colab (50 นาที)</h2>
+
+  <p>ดาวน์โหลด notebook แล้วเปิดใน Colab ด้วยเมนู <b>File → Upload notebook</b> ไม่ต้องติดตั้งอะไรเพิ่ม เพราะโค้ดจะสร้างภาพทดลองจากภาพผลไม้ของ OpenCV ให้เอง</p>
+
+  <div class="dl">
+    <a class="dl-btn file" href="files/lab2.ipynb" download><b>lab2.ipynb</b><span>notebook ที่มีช่อง TODO ให้เติม</span></a>
+    <a class="dl-btn" href="https://colab.research.google.com/" target="_blank" rel="noopener"><b>Google Colab</b><span>colab.research.google.com</span></a>
+  </div>
+
+  <table>
+    <tr><th>ส่วน</th><th>ทำอะไร</th><th>เติมเอง</th></tr>
+    <tr><td>0–1</td><td>ฟังก์ชันแสดงภาพคู่กับ histogram และภาพ P, C, D</td><td></td></tr>
+    <tr><td>2–3</td><td>ทำ negative, brightness และ contrast บนภาพ P แล้ววาดกราฟ transformation function</td><td>TODO</td></tr>
+    <tr><td>4–5</td><td>ดู histogram ของภาพ 4 แบบ และนับ histogram เองด้วย loop</td><td>TODO</td></tr>
+    <tr><td>6–8</td><td>contrast stretching, gamma ด้วย LUT และ<b>แถบเลื่อนปรับ gamma</b></td><td>TODO</td></tr>
+    <tr><td>9–10</td><td><b>เขียน equalization เอง</b>ให้ได้ผลตรงกับ <code>cv2.equalizeHist</code> แล้วเปรียบเทียบ histogram ก่อนและหลัง</td><td>TODO</td></tr>
+    <tr><td>11</td><td>[เสริม] ใช้ CLAHE กับภาพที่แสงไม่สม่ำเสมอ</td><td></td></tr>
+    <tr><td>12</td><td><b>ฟังก์ชันหาความสว่างเฉลี่ย</b> สำหรับตรวจภาพที่มืดหรือสว่างเกินไป</td><td>TODO</td></tr>
+    <tr><td>13</td><td>ตรวจคำตอบจากกระดาษด้วย assert</td><td>TODO</td></tr>
+  </table>
+
+  <div class="note">
+    <b>ถ้าติดตรงไหน</b><br>
+    ถ้าแถบเลื่อนไม่ขึ้น ให้รัน cell ส่วนที่ 7 (ฟังก์ชัน <code>gamma</code>) ก่อน ถ้าผลไม่ตรงกับ <code>cv2.equalizeHist</code> มักเป็นเพราะลืมลบ <code>cdf_min</code> หรือลืม <code>np.round</code>
+  </div>
+
+  <h2>Exit ticket (5 นาที)</h2>
+  <p class="lead">ตอบลงกระดาษก่อนออกจากห้อง</p>
+
+  <div class="lab">
+    <h4>ข้อ 1</h4>
+    <p>γ = 0.4 ทำให้ภาพสว่างขึ้นหรือมืดลง และ pixel ที่มีค่า 255 จะกลายเป็นเท่าไร?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>ภาพจะ<b>สว่างขึ้น</b>เพราะ γ &lt; 1 และ 255 ยังคงเป็น <b>255</b> เพราะ (<span class="frac"><span>255</span><span>255</span></span>)<sup>γ</sup> = 1 เสมอ</p></details>
+  </div>
+  <div class="lab">
+    <h4>ข้อ 2</h4>
+    <p>histogram ของภาพหนึ่งกองอยู่ในช่วง 0 ถึง 60 ภาพนี้มีลักษณะอย่างไร และจะแก้ด้วยวิธีใด (บอก 1 วิธี)</p>
+    <details><summary>▸ ดูเฉลย</summary><p>เป็นภาพ<b>มืด</b> แก้ได้ด้วย gamma &lt; 1, histogram equalization หรือ stretching (min 0 และ max 60)</p></details>
+  </div>
+  <div class="lab">
+    <h4>ข้อ 3</h4>
+    <p>ภาพ 4×4 มีค่า 20 อยู่ 4 จุด และค่า 80 อยู่ 12 จุด หลัง equalize ค่า 20 และ 80 จะกลายเป็นเท่าไร?</p>
+    <details><summary>▸ ดูเฉลย</summary><p>CDF ของ 20 คือ 4 และของ 80 คือ 16 ดังนั้น CDF<sub>min</sub> = 4 และตัวหารคือ 12 ค่า 20 จึงเป็น <span class="frac"><span>4 − 4</span><span>12</span></span> × 255 = <b>0</b> และค่า 80 เป็น <span class="frac"><span>16 − 4</span><span>12</span></span> × 255 = <b>255</b></p></details>
+  </div>
+
+  <h2>แหล่งเรียนรู้เพิ่มเติม</h2>
+  <div class="dl">
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_imgproc/py_histograms/py_histogram_begins/py_histogram_begins.markdown" target="_blank" rel="noopener"><b>OpenCV: Histograms 1</b><span>คำนวณและวาด histogram</span></a>
+    <a class="dl-btn" href="https://github.com/opencv/opencv/blob/4.x/doc/py_tutorials/py_imgproc/py_histograms/py_histogram_equalization/py_histogram_equalization.markdown" target="_blank" rel="noopener"><b>OpenCV: Histogram Equalization</b><span>equalizeHist และ CLAHE</span></a>
+    <a class="dl-btn" href="https://numpy.org/doc/stable/reference/generated/numpy.cumsum.html" target="_blank" rel="noopener"><b>NumPy: cumsum</b><span>ผลบวกสะสม ใช้สร้าง CDF</span></a>
+  </div>
+
+  <h2>แบบทดสอบ: เลือกตอบ</h2>
+  <p class="lead">เลือกได้ข้อละครั้งเดียว คิดให้ดีก่อนกด</p>
+
+  <div class="quiz">
+    <div class="q" data-n="Q1">ข้อใดเป็น point operation?</div>
+    <button class="choice">เบลอภาพด้วยค่าเฉลี่ย 3×3</button>
+    <button class="choice" data-correct>negative (255 − r)</button>
+    <button class="choice">ตรวจหาขอบ</button>
+    <button class="choice">ย่อภาพลงครึ่งหนึ่ง</button>
+    <div class="explain">negative ใช้เพียงค่าเดิมของ pixel นั้น การเบลอและการตรวจหาขอบต้องดูเพื่อนบ้าน (neighborhood operation ในคาบที่ 3–4) ส่วนการย่อภาพเปลี่ยนจำนวนและตำแหน่งของ pixel ไม่ใช่การแปลงค่าทีละจุด</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q2">negative ของ pixel ที่มีค่า 70 คือเท่าไร?</div>
+    <button class="choice">−70</button>
+    <button class="choice">70</button>
+    <button class="choice" data-correct>185</button>
+    <button class="choice">255</button>
+    <div class="explain">255 − 70 = 185 คำตอบ −70 คือการใส่เครื่องหมายลบ ซึ่ง uint8 เก็บไม่ได้ คำตอบ 70 คือไม่ได้แปลงค่า และ 255 มาจากความสับสนกับการ clip</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q3">กราฟ transformation function อยู่<b>ใต้</b>เส้นทแยงทั้งเส้น (ยกเว้นที่ 0 และ 255) แปลว่าอะไร?</div>
+    <button class="choice" data-correct>ภาพมืดลง เช่น γ = 2</button>
+    <button class="choice">ภาพสว่างขึ้น เช่น γ = 0.5</button>
+    <button class="choice">ภาพกลับสีเป็น negative</button>
+    <button class="choice">ภาพไม่เปลี่ยน</button>
+    <div class="explain">เส้นที่อยู่ใต้เส้นทแยงแปลว่า s &lt; r ทุกจุด ภาพจึงมืดลง γ = 0.5 จะอยู่เหนือเส้นทแยง negative เป็นเส้นตรงลาดลงจาก (0, 255) ไป (255, 0) และตัดเส้นทแยงตรงกลาง ส่วนภาพที่ไม่เปลี่ยนจะได้เส้นที่ทับเส้นทแยงพอดี</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q4">ภาพมีค่า min = 40 และ max = 125 หลัง contrast stretching ค่า 70 จะกลายเป็นเท่าไร?</div>
+    <button class="choice">30</button>
+    <button class="choice" data-correct>90</button>
+    <button class="choice">210</button>
+    <button class="choice">140</button>
+    <div class="explain"><span class="frac"><span>(70 − 40) × 255</span><span>85</span></span> = 30 × 3 = 90 คำตอบ 30 ลืมคูณ คำตอบ 210 มาจาก 70 × 3 โดยไม่ลบ min และ 140 มาจากการคูณ 2 ตามความรู้สึกว่า "ยืดสองเท่า"</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q5">ในภาพ 4×4 ค่า 50 มี CDF = 6 และค่าที่มืดที่สุดมี CDF = 1 หลัง equalize ค่า 50 จะกลายเป็นเท่าไร?</div>
+    <button class="choice">96</button>
+    <button class="choice" data-correct>85</button>
+    <button class="choice">50</button>
+    <button class="choice">102</button>
+    <div class="explain"><span class="frac"><span>6 − 1</span><span>16 − 1</span></span> × 255 = 5 × 17 = 85 คำตอบ 96 มาจากสูตรในหนังสือ <span class="frac"><span>255 × 6</span><span>16</span></span> ที่ไม่ลบ CDF<sub>min</sub> (ซึ่งไม่ตรงกับ OpenCV) คำตอบ 50 คือคิดว่าค่าไม่เปลี่ยน และ 102 มาจาก <span class="frac"><span>255 × 6</span><span>15</span></span> ซึ่งลบเฉพาะในตัวหาร</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q6">หลังทำ histogram equalization แล้ว histogram จะเป็นอย่างไร?</div>
+    <button class="choice">แบนเรียบ ทุกแท่งสูงเท่ากันพอดี</button>
+    <button class="choice" data-correct>กระจายเต็มช่วง 0 ถึง 255 แต่จำนวนแท่งไม่เพิ่มขึ้น</button>
+    <button class="choice">มีแท่งเพิ่มขึ้นเป็น 256 แท่ง</button>
+    <button class="choice">เหมือนเดิมทุกอย่าง</button>
+    <div class="explain">pixel ที่มีค่าเดียวกันได้ค่าใหม่เดียวกัน แท่งจึงย้ายได้แต่แตกออกไม่ได้ การแบนเรียบพอดีเป็นเพียงเป้าหมายในอุดมคติ และจำนวนแท่งเพิ่มไม่ได้ด้วยเหตุผลเดียวกัน แต่ histogram ก็ไม่เหมือนเดิม เพราะตำแหน่งของแท่งย้ายไป</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q7">ถ้าสลับตำแหน่ง pixel ทั้งภาพแบบสุ่ม histogram จะเป็นอย่างไร?</div>
+    <button class="choice" data-correct>เหมือนเดิมทุกแท่ง</button>
+    <button class="choice">แบนลง</button>
+    <button class="choice">เลื่อนไปทางขวา</button>
+    <button class="choice">คำนวณไม่ได้</button>
+    <div class="explain">histogram นับเพียงว่ามีค่าอะไรอยู่กี่จุด โดยไม่ดูตำแหน่ง การสลับตำแหน่งจึงไม่เปลี่ยนจำนวนของแต่ละค่า histogram จึงไม่แบนลง ไม่เลื่อน และยังคำนวณได้ตามปกติ</div>
+  </div>
+
+  <div class="quiz">
+    <div class="q" data-n="Q8">ทำไมจึงคำนวณตารางแปลง (LUT) 256 ค่าเก็บไว้ก่อน แทนการคำนวณสูตร gamma ทีละ pixel?</div>
+    <button class="choice">ได้ผลแม่นยำกว่า</button>
+    <button class="choice" data-correct>คำนวณสูตรเพียง 256 ครั้งแล้วเปิดตาราง จึงเร็วกว่ามาก</button>
+    <button class="choice">gamma ใช้ได้กับ LUT เท่านั้น</button>
+    <button class="choice">ป้องกัน overflow ได้อัตโนมัติ</button>
+    <div class="explain">ภาพ 1920×1080 มีราว 2 ล้าน pixel แต่ค่าของ pixel มีได้เพียง 256 แบบ การคำนวณสูตร 256 ครั้งแล้วเปิดตารางจึงเพียงพอ ผลที่ได้เท่ากับการคำนวณทีละ pixel ไม่ได้แม่นกว่า gamma คำนวณทีละ pixel ก็ได้แต่ช้ากว่า และปัญหาค่าเกิน 255 ยังต้องจัดการเองตอนสร้างตาราง</div>
+  </div>
+
+</main>
+
+<script src="site.js?v=2026121701"></script>
+<script src="img/photos.js?v=2026121604"></script>
+<script src="viz.js?v=2026121701"></script>
+</body>
+</html>
